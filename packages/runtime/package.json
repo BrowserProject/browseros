@@ -1,0 +1,5 @@
+{
+  "name": "@browseros/runtime",
+  "private": true,
+  "type": "module"
+}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de" data-parent="DESKTOP_ORIGIN">
+  <meta charset="utf-8" />
+  <title>Browser Lite</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #ecf0f6;
+      color: #172239;
+      font: 13px system-ui;
+    }
+    form,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px;
+    }
+    nav {
+      padding-bottom: 0;
+      overflow: auto;
+    }
+    button,
+    input {
+      font: inherit;
+      padding: 6px 11px;
+      border: 0;
+      border-radius: 6px;
+      background: white;
+      color: inherit;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      background: #d3e6fc;
+    }
+    nav button {
+      max-width: 190px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      background: none;
+    }
+    nav button.active {
+      background: white;
+    }
+    form input {
+      flex: 1;
+      border-radius: 20px;
+    }
+    main {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: white;
+    }
+    main > div {
+      position: absolute;
+      inset: 0;
+    }
+    p {
+      margin: 24px;
+    }
+  </style>
+  <nav></nav>
+  <form>
+    <button type="button" title="Zurück" id="back">←</button
+    ><button type="button" title="Vor" id="forward">→</button
+    ><button id="reload" type="button" title="Neu laden">↻</button
+    ><input name="address" placeholder="Adresse eingeben" list="bookmarks" autocomplete="off" /><datalist
+      id="bookmarks"
+    ></datalist
+    ><button title="Lesezeichen" id="star" type="button">☆</button>
+  </form>
+  <main><p>WebKit wird geladen …</p></main>
+  <script type="module" src="/adapter.js"></script>
+</html>

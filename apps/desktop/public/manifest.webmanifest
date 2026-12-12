@@ -1,0 +1,9 @@
+{
+  "name": "BrowserOS",
+  "short_name": "BrowserOS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#104bc8",
+  "theme_color": "#125ee8",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

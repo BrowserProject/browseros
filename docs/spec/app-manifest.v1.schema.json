@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BrowserOS App Manifest v1 (Entwurf)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifestVersion", "id", "name", "version", "api", "entry", "icon", "permissions"],
+  "properties": {
+    "manifestVersion": { "const": 1 },
+    "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[.][a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$"
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\s\\u0000-\\u001f][^\\u0000-\\u001f]*$" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"
+    },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["major", "minMinor"],
+      "properties": {
+        "major": { "const": 1 },
+        "minMinor": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "entry": { "type": "string", "pattern": "^([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]html$" },
+    "icon": { "type": "string", "pattern": "^([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]png$" },
+    "instances": { "enum": ["single", "multiple"], "default": "single" },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "minimum": 240, "maximum": 8192 },
+        "height": { "type": "integer", "minimum": 160, "maximum": 8192 },
+        "resizable": { "type": "boolean", "default": true }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["storage.private", "files.open", "files.save", "notifications.show", "clipboard.writeText", "services.request"]
+      }
+    },
+    "fileTypes": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[.][a-z0-9]{1,16}$" }
+    }
+  },
+  "if": {
+    "required": ["fileTypes"],
+    "properties": { "fileTypes": { "minItems": 1 } }
+  },
+  "then": { "properties": { "permissions": { "contains": { "const": "files.open" } } } }
+}

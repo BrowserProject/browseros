@@ -1,0 +1,5 @@
+{
+  "name": "@browseros/core",
+  "private": true,
+  "type": "module"
+}

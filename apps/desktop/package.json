@@ -1,0 +1,5 @@
+{
+  "name": "@browseros/desktop",
+  "private": true,
+  "type": "module"
+}

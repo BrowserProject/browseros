@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "id": "org.browserproject.notes",
+  "name": "Notizen",
+  "version": "1.0.1",
+  "api": { "major": 1, "minMinor": 0 },
+  "entry": "index.html",
+  "icon": "assets/notes.png",
+  "instances": "multiple",
+  "window": { "width": 800, "height": 560, "resizable": true },
+  "permissions": ["storage.private", "files.open", "files.save"],
+  "fileTypes": [".txt", ".md"]
+}

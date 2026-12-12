@@ -1,0 +1,24 @@
+(secure) {
+  header Strict-Transport-Security "max-age=31536000"
+  {$TLS}
+}
+os.{$DOMAIN} {
+ import secure
+ reverse_proxy desktop:5173
+}
+apps.{$DOMAIN} {
+ import secure
+ reverse_proxy desktop:5174
+}
+login.{$DOMAIN} {
+ import secure
+ reverse_proxy identity:8080
+}
+browser.{$DOMAIN} {
+ import secure
+ reverse_proxy desktop:5175
+}
+browser-private.{$DOMAIN} {
+ import secure
+ reverse_proxy desktop:5176
+}

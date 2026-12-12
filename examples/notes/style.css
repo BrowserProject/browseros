@@ -1,0 +1,34 @@
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff8c8;
+  font: 14px system-ui;
+  color: #493a14;
+}
+nav,
+footer {
+  padding: 8px 14px;
+  background: #ffed99;
+}
+button {
+  border: none;
+  padding: 6px 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: #fff7;
+}
+textarea {
+  flex: 1;
+  outline: none;
+  border: none;
+  padding: 22px;
+  resize: none;
+  background: none;
+  font: 17px/1.55 system-ui;
+  color: inherit;
+}

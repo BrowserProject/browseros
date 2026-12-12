@@ -1,0 +1,117 @@
+services:
+  proxy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - '${HTTP_BIND:-80}:80'
+      - '${HTTPS_BIND:-443}:443'
+    environment:
+      DOMAIN: ${DOMAIN:?Run setup}
+      TLS: ${TLS:-}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+    networks:
+      default:
+        aliases:
+          - login.${DOMAIN}
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: browseros
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run setup}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U browseros']
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  storage:
+    image: chrislusf/seaweedfs:3.97
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '8333']
+      interval: 4s
+      timeout: 3s
+      retries: 30
+    command: server -dir=/data -s3 -s3.config=/etc/s3.json -ip=storage -ip.bind=0.0.0.0 -volume.max=32 -master.volumeSizeLimitMB=1024
+    restart: unless-stopped
+    volumes:
+      - objects:/data
+      - ./infra/generated/s3.json:/etc/s3.json:ro
+  identity:
+    image: quay.io/keycloak/keycloak:26.4.7
+    restart: unless-stopped
+    command: start --import-realm --http-enabled=true --proxy-headers=xforwarded
+    environment:
+      KC_HOSTNAME: https://login.${DOMAIN}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/identity
+      KC_DB_USERNAME: browseros
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_PASSWORD:?Run setup}
+    volumes:
+      - ./infra/generated/realm.json:/opt/keycloak/data/import/browseros-realm.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+  desktop:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./.vendor:/opt/browseros/.vendor:ro
+    environment:
+      DATA_DIR: /tmp/browseros
+      MODE: ${MODE:?Run setup}
+      ORIGIN: https://os.${DOMAIN}
+      APP_ORIGIN: https://apps.${DOMAIN}
+      BROWSER_ORIGIN: https://browser.${DOMAIN}
+      PRIVATE_ORIGIN: https://browser-private.${DOMAIN}
+      DATABASE_URL: postgres://browseros:${POSTGRES_PASSWORD}@db:5432/browseros
+      SIGNING_KEY: ${SIGNING_KEY:?Run setup}
+      TRUST_PROXY: 'true'
+      OIDC_ISSUER: https://login.${DOMAIN}/realms/browseros
+      OIDC_CLIENT: desktop
+      OIDC_SECRET: ${OIDC_SECRET:?Run setup}
+      REVIEWERS: ${REVIEWERS:-}
+      S3_BUCKET: browseros
+      CREATE_BUCKET: 'true'
+      S3_ENDPOINT: http://storage:8333
+      AWS_ACCESS_KEY_ID: browseros
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Run setup}
+      ENGINE: ${ENGINE:-off}
+      GATEWAY: http://gateway:8787
+      GATEWAY_SECRET: ${GATEWAY_SECRET}
+      SERVICES: ${SERVICES:-[]}
+      QUOTA_MB: ${QUOTA_MB:-512}
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:5173/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+  gateway:
+    profiles: [private]
+    build: services/gateway
+    restart: unless-stopped
+    volumes:
+      - tailnet:/state
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      GATEWAY_SECRET: ${GATEWAY_SECRET}
+      SERVICES: ${SERVICES:-[]}
+volumes:
+  objects:
+  postgres:
+  certs:
+  tailnet:

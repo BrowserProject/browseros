@@ -1,0 +1,11 @@
+.git
+node_modules
+**/dist
+**/node_modules
+.env*
+.data
+.vendor
+infra/generated
+test-results
+services
+tests

@@ -1,0 +1,5 @@
+{
+  "name": "@browseros/api",
+  "private": true,
+  "type": "module"
+}
