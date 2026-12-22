@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/BrowserProject/browseros/security/advisories/new
+    about: Please report it privately.
+  - name: A website does not work in Browser Lite
+    url: https://github.com/BrowserProject/browser-lite/issues
+    about: The engine is a project of its own.

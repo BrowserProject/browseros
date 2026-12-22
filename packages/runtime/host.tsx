@@ -6,7 +6,7 @@ import { load } from '../../apps/system/files.ts'
 import { ext, lineage, safeName } from '../files/index.ts'
 import { api, ApiError } from '../sync/index.ts'
 import type { Item } from '../contracts/index.ts'
-import { lend, pass, useFrame } from './frame.ts'
+import { lend, pass, taken, useFrame } from './frame.ts'
 import { endOldest, hasRoom, mostEngines, nextToEnd, takeEngine, type Engine } from './lite.ts'
 // The content security policy forbids the generated code zod would try first
 z.config({ jitless: true })
@@ -617,6 +617,7 @@ export function Browser({ p }: Props) {
           bookmarks: p.service ? [] : bookmarks,
           accent,
           ...now.current,
+          taken: taken(frame.current),
           keys,
         })
       },
@@ -636,7 +637,7 @@ export function Browser({ p }: Props) {
   useEffect(() => post('theme', { dark, accent: settings.accent }), [dark, settings.accent])
   useEffect(() => post('visible', { value: visible }), [visible])
   useEffect(() => {
-    post('focused', { value: focused })
+    post('focused', { value: focused, taken: taken(frame.current) })
     const list = hand()
     if (list.length) post('keys', { list })
   }, [focused])

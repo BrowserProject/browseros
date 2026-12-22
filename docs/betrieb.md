@@ -1,5 +1,7 @@
 # BrowserOS betreiben
 
+[Neue Instanz](#neue-instanz) · [Probe auf dem eigenen Rechner](#probe-auf-dem-eigenen-rechner) · [Laufender Betrieb](#laufender-betrieb) · [Browser Lite](#browser-lite) · [Tailscale](#private-dienste-mit-tailscale) · [Sicherung](#sicherung-und-wiederherstellung) · [Grenzen](#grenzen-dieser-version)
+
 ## Neue Instanz
 
 Eine Installation bedient eine Domain und ein Benutzerverzeichnis. Docker Compose, Node.js 24.10 oder neuer und DNS-Zugriff auf die Domain werden benötigt. In den Beispielen ist `example.org` durch die eigene Domain zu ersetzen. Beide Varianten nutzen dieselbe Software.
@@ -86,21 +88,13 @@ docker compose exec db psql -U browseros -c "DELETE FROM records WHERE kind='ses
 
 **Grenzen für Anfragen.** 1200 API-Anfragen pro Minute und Adresse (IPv6: pro /64-Netz) und 600 pro Konto. Statische Dateien zählen nicht. Wer viele Daten bewegt, verbraucht mehr: je 128 KB Daten eines Kontos oder 2 MB Dateiinhalt zählen wie eine weitere Anfrage, eine Aktion auf 500 Dateien wie rund 20. Ein Konto kann am Tag 50.000 Dateien schreiben und je Stunde 20 Apps melden, und es hat höchstens 50 Sitzungen; die älteste endet zuerst. Eine abgelehnte Anfrage nennt in `Retry-After` die Sekunden bis zum nächsten Zeitfenster, der Desktop wartet so lange und macht dann weiter.
 
-Inhalte von Anfragen belegen zusammen höchstens 64 MB Arbeitsspeicher, weitere warten. 16 MB davon sind für Anfragen bis 1 MB reserviert. Ein Konto bekommt höchstens 32 MB für große und 8 MB für kleine. Warten andere länger als zehn Sekunden, dann beendet der Server die jeweils langsamste Übertragung, wenn sie im Mittel unter 64 KB pro Sekunde liegt. Je länger gewartet wird, desto höher liegt diese Grenze: nach 40 Sekunden bei 256 KB. Der Browser sendet die Datei später erneut. Ein Proxy davor muss `Content-Length` durchreichen.
+Inhalte von Anfragen belegen zusammen höchstens 64 MB Arbeitsspeicher, weitere warten. 16 MB davon sind für Anfragen bis 1 MB reserviert. Ein Konto bekommt höchstens 32 MB für große und 8 MB für kleine. Warten andere länger als zehn Sekunden, dann beendet der Server die jeweils langsamste Übertragung, wenn sie im Mittel unter 64 KB pro Sekunde liegt. Je länger gewartet wird, desto höher liegt diese Grenze: nach 40 Sekunden bei 256 KB. Der Browser sendet die Datei später erneut. Ein Proxy davor muss `Content-Length` durchreichen, darf `/api/v1/events` nicht puffern und muss Anfragen mindestens 30 Sekunden offen halten.
 
 **IPv6.** Das Docker-Netz hat ab Werk nur IPv4. Wer den Server über IPv6 erreicht, erscheint dann mit der Adresse des Docker-Netzes, und alle diese Besucher teilen sich die Grenzen pro Adresse. Wer AAAA-Einträge setzt, sollte deshalb `IPV6=true` eintragen und den Stack mit `docker compose down` und `docker compose up -d` neu starten. Das braucht Docker 27 oder neuer. Danach von außen über IPv6 prüfen: Auf einem Rechner, dessen Routen den Bereich `fd00::/8` woanders hin leiten (zum Beispiel in ein Tailnet), kommen Antworten sonst nicht an.
 
 **Speicherbedarf.** Die Obergrenzen in `compose.yaml` ergeben zusammen gut 4 GB. Ohne Last belegte ein frischer Stack rund 1 GB, davon über 800 MB Keycloak.
 
 **Abbilder** sind mit Version und Prüfsumme festgelegt. `.github/dependabot.yml` schlägt neue vor. Vor einem Wechsel von PostgreSQL auf eine neue Hauptversion ist eine eigene Migration nötig.
-
-## Auslieferung und Live-Abgleich
-
-- Der Build komprimiert die statischen Dateien einmal mit Brotli und gzip. Der Server hält sie im Speicher. Dateien unter `/assets/` tragen einen Hash im Namen und bleiben ein Jahr im Browser-Cache. Die Startseite wird bei jedem Aufruf mit einem ETag geprüft. App-Pakete liegen unter ihrem Hash und werden ebenso gecacht. Eine gesperrte App verschwindet aus dem Katalog und wird dadurch nicht mehr gestartet.
-- `/api/v1/state` besteht aus sieben Teilen. Der Client nennt seinen Stand mit `since` und erhält nur geänderte Teile, von der Dateiliste und den App-Daten nur die geänderten Einträge (`delta=1`, die letzten 50 Änderungen). Eine Aktion mit `X-Since` liefert den neuen Stand gleich mit. Ein verdeckter Tab merkt sich nur, dass es etwas Neues gibt, und lädt es, wenn man ihn ansieht.
-- Jede ändernde Anfrage nennt in `X-Account-ID` das Konto, das der Tab zeigt. Hat sich in einem anderen Tab jemand anderes angemeldet, antwortet der Server mit 409, und der Tab wechselt zum neuen Konto.
-- `/api/v1/events` überträgt nur die Kennung des aktuellen Standes, alle 15 Sekunden auch ohne Änderung. Kommt fünf Sekunden lang nichts an, hält vermutlich ein Proxy den Strom zurück. Dann fragt der Client mit `state?since=…&wait=25`. Diese Anfrage antwortet bei einer Änderung sofort, sonst nach 25 Sekunden. Mit einem Proxy, der den Strom zurückhält, kam eine Änderung im Median nach 8 bis 18 ms auf dem zweiten Gerät an (lokal, Chromium und Firefox, je 20 Änderungen); nur in den ersten fünf Sekunden nach dem Öffnen kann es bis zu fünf Sekunden dauern.
-- Ein Proxy vor Caddy darf `/api/v1/events` nicht puffern und muss Anfragen mindestens 30 Sekunden offen halten.
 
 ## Browser Lite
 
@@ -110,7 +104,7 @@ Die Engine ist ein optionales, extern gebautes Artefakt. Das [Installationsskrip
 npm run browser-lite
 ```
 
-Bei einem lokalen Checkout kann `LITE_REPO=../browser-lite` gesetzt werden. Ein bereits heruntergeladenes Archiv in `.vendor/dist.zip` wird verwendet, sofern die Prüfsumme stimmt. `LITE_DIST` nennt stattdessen ein gesichertes Archiv. Bei einem Versionswechsel das `engine-dist`-Archiv der grünen CI als Release `engine-<Commit>` in browser-lite ablegen, denn Actions-Artefakte laufen nach 14 Tagen ab, und im Skript Commit, Digest und Engine-Verzeichnis gemeinsam anpassen. Der [Quellcode mit Bauanleitung](https://github.com/BrowserProject/browser-lite/tree/a44c7b477dd4a0074431d67a491b3858efe8f54c) und die ausgelieferten Hinweise unter `/engine/THIRD_PARTY_NOTICES.txt` gehören zur Integration.
+Bei einem lokalen Checkout kann `LITE_REPO=../browser-lite` gesetzt werden. Ein bereits heruntergeladenes Archiv in `.vendor/dist.zip` wird verwendet, sofern die Prüfsumme stimmt. `LITE_DIST` nennt stattdessen ein gesichertes Archiv. Der [Quellcode mit Bauanleitung](https://github.com/BrowserProject/browser-lite/tree/a44c7b477dd4a0074431d67a491b3858efe8f54c) und die ausgelieferten Hinweise unter `/engine/THIRD_PARTY_NOTICES.txt` gehören zur Integration.
 
 Lokal erkennt der Server die Engine beim Neustart. Im Compose-Betrieb `ENGINE=on` setzen und `docker compose up -d --force-recreate desktop` ausführen. Browser Lite im App Store installieren. Cookies, Websitedaten, Verlauf und offene Tabs bleiben im Browser des Geräts, getrennt nach Konto, und werden bei der Abmeldung gelöscht. Lesezeichen werden im BrowserOS-Konto gespeichert. Die WebKit-Dateien liegen auf derselben Origin wie das jeweilige Browserfenster. Für das öffentliche Relay werden kurzlebige Einmaltickets benötigt. Das externe Wisp-Relay beschränkt Zieladressen und Ports. Für private Verbindungen ist ein getrenntes Gateway zuständig.
 
@@ -178,25 +172,6 @@ docker compose up -d --wait
 ```
 
 Der getrennte Bau verkürzt die Unterbrechung auf den Austausch des Containers, in zwei Versuchen zweieinhalb und dreieinhalb Sekunden. Offene Desktops zeigen in dieser Zeit „Server nicht erreichbar“, verbinden sich nach wenigen Sekunden selbst und behalten Fenster und ungespeicherten Text. Neuen Code der Oberfläche bekommt ein offener Tab erst beim Neuladen. Er meldet deshalb „BrowserOS wurde aktualisiert“ und lädt sich selbst neu, sobald er verdeckt ist, der Server antwortet und nichts läuft oder offen ist, das dabei verloren ginge: Hochladen, Packen und Entpacken, ungespeicherter Text, Store-Apps, Browserfenster, Aufnahmen und Terminal.
-
-## Lasttest
-
-`tools/load.mjs` meldet Geräte an, hält ihre Ereignisströme offen und mischt Einstellungen, Schreib- und Lesezugriffe. Er braucht eine Entwicklungsinstanz, weil er Konten mit Passwort anlegt.
-
-```bash
-TRUST_PROXY=true DATA_DIR=.data/load npm start
-node tools/load.mjs http://localhost:5173 200 20 1000
-```
-
-Die Werte sind Geräte, Sekunden und mittlere Pause in Millisekunden. Mit Pause 0 zeigt der Test den Durchsatz. Eine fünfte Zahl gibt dem ersten Konto so viele Dateien und führt seine Zeiten getrennt auf; dafür den Server mit einem hohen `RATE_ACCOUNT` starten. Gemessen mit PostgreSQL auf einem mitbenutzten Server, der Desktop auf 4 Kerne und 768 MB begrenzt, ein Lauf je Zeile:
-
-| Last | Aktionen pro Sekunde | Anfragen pro Sekunde | Dauer p50 / p95 | Speicher höchstens |
-| --- | --- | --- | --- | --- |
-| 200 Geräte, je eine Aktion pro Sekunde | 117 | 298 | 1,1 / 4,8 ms | 268 MB |
-| 800 Geräte, je eine Aktion alle zwei Sekunden | 217 | 549 | 1,2 / 5,5 ms | 281 MB |
-| 100 Geräte ohne Pause | 732 | 1829 | 56 / 142 ms | 262 MB |
-
-Bei stärkerer fremder Last auf demselben Server lag der Durchsatz ohne Pause zwischen 313 und 642 Aktionen pro Sekunde. Mehr Geräte und längere Läufe sind nicht geprüft.
 
 ## Grenzen dieser Version
 
