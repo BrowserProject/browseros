@@ -49,13 +49,18 @@ const Frame = memo(function Frame({
   const section = useRef<HTMLElement>(null),
     last = useRef<HTMLElement>(null)
   const patch = (v: Partial<Process>) => os.patch(p.pid, v)
-  useEffect(() => {
+  function take() {
     const el = section.current!
     if (!active || el.contains(document.activeElement) || document.querySelector('dialog[open]')) return
     // Focusing a text field again would bring up the on-screen keyboard.
     const field = last.current?.isConnected && !(editable(last.current) && matches('(pointer: coarse)'))
     ;(field ? last.current! : el).focus({ preventScroll: true })
-  }, [active])
+  }
+  useEffect(take, [active])
+  // The overview may lead to the window that is in front already, and takes the focus with it when it closes
+  useEffect(() => {
+    if (!os.panel && document.activeElement === document.body) take()
+  }, [!os.panel])
   useEffect(() => () => os.put({ preview: undefined }), [])
   const put = (side: string) => patch(dock(p, side, area()))
   const maximize = () => (p.max ? patch(undock(p)) : put('max'))
