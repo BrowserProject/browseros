@@ -692,8 +692,13 @@ export const Shell = memo(function Shell() {
           ? from
           : document.querySelector<HTMLElement>('.bar [aria-expanded=true]')
         from = null
-        os.show('')
-        opener?.focus({ preventScroll: true })
+        const back = () => {
+          opener?.focus({ preventScroll: true })
+          os.show('')
+        }
+        // Firefox gives a page in a frame no focus while a key is handled
+        if (opener?.matches('iframe')) setTimeout(back)
+        else back()
       }
       if (e.ctrlKey && e.key === ' ') open('search')
       if (e.ctrlKey && e.shiftKey && e.key?.toLowerCase() === 'k') {

@@ -936,6 +936,13 @@ test.describe('Store-Apps', () => {
     await page.keyboard.press('Escape')
     await page.keyboard.type('!')
     await expect(text).toHaveValue('sofort weiter!')
+    // Closing the window in front with the keyboard gives it to the app behind
+    await start(page, 'Rechner')
+    await page.keyboard.press('Alt+F4')
+    await expect(page.locator('.window')).toHaveCount(2)
+    await expect(text).toBeFocused()
+    await page.keyboard.type('?')
+    await expect(text).toHaveValue('sofort weiter!?')
     await browser.close()
   })
   test('Design und Fokus einer App', async ({ page }) => {
