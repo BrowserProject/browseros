@@ -605,6 +605,21 @@ test.describe('Browser Lite mit Engine', () => {
     })
     await expect(page.locator('.window.active iframe')).toHaveCount(1)
   })
+  test('Ein Browserfenster, das noch lädt, nimmt dem Startmenü nicht die Tastatur', async ({ page }) => {
+    const f = await lite(page)
+    await page.locator('.bar [title=Start]').click()
+    const search = page.getByPlaceholder('Apps und Dateien suchen')
+    await search.fill('rech')
+    await f.locator('#start').waitFor()
+    await page.waitForTimeout(1500)
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('rech')
+    // Afterwards a click gives it to the browser
+    await page.keyboard.press('Escape')
+    await f.locator('#start').click({ position: { x: 20, y: 400 } })
+    await page.keyboard.type('ex')
+    await expect(f.locator('#address')).toHaveValue('ex')
+  })
   test('Browserdaten gehören einem Konto und enden mit der Abmeldung', async ({ page }) => {
     const f = await lite(page)
     await go(f, 'example.com')
@@ -923,7 +938,12 @@ test.describe('Store-Apps', () => {
     await boot(page)
     const f = await notes(page),
       text = f.getByRole('textbox')
-    await expect(text).toBeFocused()
+    // Safari gives a field the focus only with the first key, until then the page has it
+    const ready = async () => {
+      if (browserName !== 'webkit') return expect(text).toBeFocused()
+      await expect.poll(() => text.evaluate(() => document.hasFocus())).toBe(true)
+    }
+    await ready()
     await page.keyboard.type('sofort')
     await expect(text).toHaveValue('sofort')
     await start(page, 'Rechner')
@@ -934,13 +954,15 @@ test.describe('Store-Apps', () => {
     await page.keyboard.press('Control+Space')
     await expect(page.getByPlaceholder('Apps und Dateien suchen')).toBeFocused()
     await page.keyboard.press('Escape')
+    // The process of the app learns about the focus a moment later
+    await ready()
     await page.keyboard.type('!')
     await expect(text).toHaveValue('sofort weiter!')
     // Closing the window in front with the keyboard gives it to the app behind
     await start(page, 'Rechner')
     await page.keyboard.press('Alt+F4')
     await expect(page.locator('.window')).toHaveCount(2)
-    await expect(text).toBeFocused()
+    await ready()
     await page.keyboard.type('?')
     await expect(text).toHaveValue('sofort weiter!?')
     await browser.close()

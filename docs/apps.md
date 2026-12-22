@@ -122,7 +122,7 @@ if (draft) ({ text: editor.value, file, revision } = JSON.parse(draft))
 
 Ein wiederhergestelltes Fenster ohne Entwurf erhält seine Datei erst nach einer neuen Freigabe. Der Desktop fragt danach, sobald das Fenster im Vordergrund ist.
 
-Mit `services.request` kann eine vom Betreiber zugelassene App nach Einzelbestätigung den Inhalt eines benannten Dienstes per GET lesen. Das Ziel samt Pfad ist fest konfiguriert. Eine Antwort ist auf 1 MiB begrenzt. Das aktuelle Schema lehnt allgemeine Netzwerk- und Administratorrechte ab. [Netzwerkkonzept im Umsetzungsplan](plan.md#5-browser-lite-und-private-dienste).
+Mit `services.request` kann eine vom Betreiber zugelassene App nach Einzelbestätigung den Inhalt eines benannten Dienstes per GET lesen. Das Ziel samt Pfad ist fest konfiguriert. Eine Antwort ist auf 1 MiB begrenzt. Das aktuelle Schema lehnt allgemeine Netzwerk- und Administratorrechte ab. [Einrichtung im Betriebsleitfaden](betrieb.md#private-dienste-mit-tailscale).
 
 ## 5. Offener Store mit Prüfung jeder Version
 

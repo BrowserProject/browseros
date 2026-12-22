@@ -10,3 +10,6 @@ coverage/
 test-results/
 playwright-report/
 infra/generated/
+# Backups and their key
+*.bos
+*.key

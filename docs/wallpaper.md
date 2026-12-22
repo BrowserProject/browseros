@@ -1,5 +1,0 @@
-# Bloom
-
-[Desktop-Hintergrund](../apps/desktop/public/bloom.webp) • Erstellt mit dem integrierten Imagegen-Werkzeug. Eingabe auf Englisch
-
-Create a premium 16:9 widescreen desktop OS wallpaper, full bleed. Exquisite abstract 3D studio render of huge curving, folding translucent ultramarine blue acrylic ribbons blooming like a twisting sculptural iris. Several elegantly layered rounded lobes, luminous sharp thin cyan glass edges and fine parallel texture following broad sweeping folds, deep cobalt blue shadows, vibrant electric azure, subtle periwinkle highlights and touches of violet. Expansive dreamy medium to dark sapphire blue gradient background. Asymmetric composition with a large dynamic looping sculptural bloom filling the center and right, flowing off the bottom right edge, calm darkish blue negative space along the left quarter for desktop icons. Sophisticated iconic clean modern Windows-like desktop aesthetic, original form. Smooth gradients, precise raytracing, high resolution and polished depth. No lettering, no UI, no typography, no objects beyond the abstract material, no logos.

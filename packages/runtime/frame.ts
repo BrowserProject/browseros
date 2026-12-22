@@ -7,14 +7,16 @@ import type { Process } from '../core/index.ts'
  * desktop, for example in the search of the start menu, and not on a phone, where it would bring up the keyboard.
  */
 export function lend(el: HTMLElement | null, always = false) {
-  const at = document.activeElement
-  if (
-    el &&
-    (at === document.body || at === el.closest('.window')) &&
-    !document.querySelector('dialog[open]') &&
-    (always || !matches('(pointer: coarse)'))
-  )
+  if (el && el !== document.activeElement && !taken(el) && (always || !matches('(pointer: coarse)')))
     el.focus({ preventScroll: true })
+}
+/** Somebody uses the keyboard in the desktop, outside of the window with this frame. */
+export function taken(el: HTMLElement | null) {
+  const at = document.activeElement
+  return (
+    !!document.querySelector('dialog[open]') ||
+    !(at === document.body || at === el || at === el?.closest('.window'))
+  )
 }
 const press = z.object({
   key: z.string().max(20),

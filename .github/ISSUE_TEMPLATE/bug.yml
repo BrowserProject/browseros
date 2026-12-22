@@ -1,0 +1,25 @@
+name: Bug
+description: Something does not work (German or English)
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happens, and how can we reproduce it?
+    validations: { required: true }
+  - type: input
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, device and commit
+      placeholder: Safari 26 on iPhone 15, 5ee673c
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages from the browser console or the server
+      description: Remove passwords, tokens and personal data.
+      render: text

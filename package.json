@@ -1,6 +1,9 @@
 {
   "name": "browseros",
   "private": true,
+  "description": "A desktop in the browser: windows, files, accounts, sandboxed apps and a WebKit browser",
+  "homepage": "https://github.com/BrowserProject/browseros#readme",
+  "repository": "github:BrowserProject/browseros",
   "type": "module",
   "engines": {
     "node": ">=24.10"

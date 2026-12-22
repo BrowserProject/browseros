@@ -519,6 +519,7 @@ test('Einstellungen und Store auf dem Telefon', async ({ browser, baseURL }) => 
 test('Rechner, Terminal, Task-Manager und Arbeitsbereiche', async ({ page }) => {
   await boot(page, [{ name: 'Mit Leerzeichen.txt', data: 'Inhalt der Datei' }])
   const calc = await launch(page, 'Rechner')
+  await expect(calc.getByRole('group', { name: 'Rechner' })).toBeFocused()
   await page.keyboard.type('12,5+7,5')
   await page.keyboard.press('Enter')
   await expect(calc.locator('output')).toHaveText('20')

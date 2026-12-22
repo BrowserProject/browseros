@@ -101,8 +101,8 @@ async function onPhone(browser: Browser, baseURL?: string) {
   await boot(page)
   return page
 }
-// goBack() waits for a page that loads, and there is none
-const back = (page: Page) => page.evaluate(() => history.back())
+// goBack() waits for a page that loads, and there is none. Later, because the answer is lost when the page goes away.
+const back = (page: Page) => page.evaluate(() => void setTimeout(() => history.back()))
 test.describe('Zurück auf Telefonen', () => {
   test.beforeEach(({ browserName }) => test.skip(browserName === 'firefox', 'Firefox kennt isMobile nicht'))
   test('schließt Menü, Dialog und Leiste, geht im Explorer zurück und fragt erst dann', async ({
