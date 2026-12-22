@@ -596,6 +596,14 @@ test.describe('Browser Lite mit Engine', () => {
       .boundingBox())!
     await page.mouse.click(box.x + 20, box.y + box.height - 12)
     await expect(page.locator('.window.active iframe')).toHaveCount(1)
+    // Another window takes the focus back in the moment of the click: the desktop never lost it
+    await page.locator('.bar').getByRole('button', { name: 'Explorer', exact: true }).click()
+    await expect(page.locator('.window.active')).toContainText('Geräte und Laufwerke')
+    await frame(page).evaluate(() => {
+      document.hasFocus = () => true
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    await expect(page.locator('.window.active iframe')).toHaveCount(1)
   })
   test('Browserdaten gehören einem Konto und enden mit der Abmeldung', async ({ page }) => {
     const f = await lite(page)

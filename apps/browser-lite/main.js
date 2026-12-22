@@ -1120,8 +1120,8 @@ on('bookmarks', ({ list }) => {
   tiles()
   update(state.active)
 })
-// The desktop sees no click in here
-addEventListener('pointerdown', () => document.hasFocus() || send('focus'), true)
+// The desktop sees no click in here, only that it loses the focus. Another window may take it back in that moment.
+addEventListener('pointerdown', () => (state.focused && document.hasFocus()) || send('focus'), true)
 addEventListener('focus', () => {
   if (state.active) {
     waiting.settled = false
