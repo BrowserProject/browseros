@@ -130,7 +130,7 @@ const focusPage = () => {
   const tab = state.active
   const dialog =
     tab?.view && document.querySelector(`.bl-page-dialog[data-bl-view="${tab.view.id}"] :is(input, .bl-ok)`)
-  if (!state.focused) return
+  if (!state.focused || (state.taken && !document.hasFocus())) return
   if (dialog) dialog.focus({ preventScroll: true })
   else if (tab?.view && !tab.start) tab.view.focus()
   // No keyboard on a phone before the user asks for one
@@ -1061,6 +1061,7 @@ function enter() {
   bookmarks = data.bookmarks
   state.visible = data.visible
   state.focused = data.focused
+  state.taken = data.taken
   theme(data.dark, data.accent)
   state.window = data.window
   state.store.drop?.('tabs:', data.windows)
@@ -1110,8 +1111,9 @@ on('visible', ({ value }) => {
   }
 })
 // Only the window in front takes the keyboard
-on('focused', ({ value }) => {
+on('focused', ({ value, taken }) => {
   state.focused = value
+  state.taken = taken
   if (value && (!document.hasFocus() || nowhere())) focusPage()
   mark()
 })

@@ -605,6 +605,21 @@ test.describe('Browser Lite mit Engine', () => {
     })
     await expect(page.locator('.window.active iframe')).toHaveCount(1)
   })
+  test('Ein Browserfenster, das noch lädt, nimmt dem Startmenü nicht die Tastatur', async ({ page }) => {
+    const f = await lite(page)
+    await page.locator('.bar [title=Start]').click()
+    const search = page.getByPlaceholder('Apps und Dateien suchen')
+    await search.fill('rech')
+    await f.locator('#start').waitFor()
+    await page.waitForTimeout(1500)
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('rech')
+    // Afterwards a click gives it to the browser
+    await page.keyboard.press('Escape')
+    await f.locator('#start').click({ position: { x: 20, y: 400 } })
+    await page.keyboard.type('ex')
+    await expect(f.locator('#address')).toHaveValue('ex')
+  })
   test('Browserdaten gehören einem Konto und enden mit der Abmeldung', async ({ page }) => {
     const f = await lite(page)
     await go(f, 'example.com')
