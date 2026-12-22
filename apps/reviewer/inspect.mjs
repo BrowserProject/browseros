@@ -72,9 +72,11 @@ async function inspect(bytes) {
   )
   return { manifest, files }
 }
+// The answer goes to stdout, also a refusal. Whatever Node.js itself writes to stderr is not part of it.
+let answer
 try {
-  process.stdout.write(JSON.stringify(await inspect(readFileSync(0))))
+  answer = await inspect(readFileSync(0))
 } catch (e) {
-  process.stderr.write(e.message.slice(0, 160))
-  process.exitCode = 1
+  answer = { refused: String(e.message).slice(0, 160) }
 }
+process.stdout.write(JSON.stringify(answer))

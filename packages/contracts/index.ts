@@ -24,7 +24,8 @@ export type Release = {
   signature?: string
   reviewer?: string
 }
-export type Version = { hash: string; size: number; time: number; rev: number }
+/** `hash` names the content in the object store. Devices get its first 16 digits, and none of old versions. */
+export type Version = { hash?: string; size: number; time: number; rev: number }
 export type Item = Version & {
   id: string
   name: string
@@ -95,13 +96,24 @@ export type Account = {
   storage: Record<string, Record<string, string>>
 }
 export type Session = { id: string; label: string; expires: number; current: boolean }
+/**
+ * `revision` changes with everything the state contains, `rev` only with the account. Within one `epoch` (a run
+ * of the server) `rev` only grows; after a restored backup it may be lower.
+ */
 export type State = Account & {
+  revision?: string
+  epoch?: string
   review: boolean
   catalog: Release[]
   sessions: Session[]
   quota: number
   services: string[]
   config: Config
+}
+/** Entries of `items` and `storage` that changed, instead of the whole lists. */
+export type Changes = {
+  items?: { set: Item[]; drop: string[] }
+  storage?: { set: Account['storage']; drop: string[] }
 }
 export type Config = {
   mode: 'hosted' | 'self' | 'dev'
@@ -111,11 +123,18 @@ export type Config = {
   browser: string
   privateBrowser: string
   engine: boolean
+  /** Address of the script of the desktop that the server has now. A tab with another one is out of date. */
+  version?: string
 }
 export type Action = { type: string; [k: string]: unknown }
-export type Result = { id?: string; conflict?: boolean; rev?: number }
+/** `done` is the number of files an action with `ids` was applied to. */
+export type Result = { id?: string; conflict?: boolean; rev?: number; done?: number }
 export const builtins = ['browser', 'private']
 export const notesId = 'org.browserproject.notes'
+/** What the server answers (409) when the tab still shows another account than the one that is signed in. */
+export const switched = 'Konto gewechselt'
+/** Folders within each other. Deeper ones from before stay usable. */
+export const maxDepth = 100
 export const maxFile = 16 * 1024 * 1024
 export const folderNames: Record<string, string> = {
   home: 'Dieser PC',

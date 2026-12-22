@@ -1,0 +1,5 @@
+# Only for tools/restore.sh: one container that sees both volumes and needs no file of infra/generated.
+services:
+  db:
+    volumes:
+      - objects:/objects

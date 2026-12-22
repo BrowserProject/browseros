@@ -1,24 +1,48 @@
+{
+	servers {
+		timeouts {
+			read_header 15s
+			idle 5m
+		}
+	}
+}
 (secure) {
-  header Strict-Transport-Security "max-age=31536000"
-  {$TLS}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	{$TLS}
+}
+# HTTP/2 and HTTP/3 are on by default. The desktop compresses its own answers (static files at build time),
+# so there is no "encode" here; Caddy passes event streams on immediately. The desktop keeps idle
+# connections for 130 seconds, Caddy gives them up earlier.
+(desktop) {
+	import secure
+	reverse_proxy desktop:{args[0]} {
+		transport http {
+			dial_timeout 5s
+			keepalive 90s
+			keepalive_idle_conns_per_host 256
+		}
+	}
 }
 os.{$DOMAIN} {
- import secure
- reverse_proxy desktop:5173
+	request_body {
+		max_size 17MB
+	}
+	import desktop 5173
 }
 apps.{$DOMAIN} {
- import secure
- reverse_proxy desktop:5174
-}
-login.{$DOMAIN} {
- import secure
- reverse_proxy identity:8080
+	import desktop 5174
 }
 browser.{$DOMAIN} {
- import secure
- reverse_proxy desktop:5175
+	import desktop 5175
 }
 browser-private.{$DOMAIN} {
- import secure
- reverse_proxy desktop:5176
+	import desktop 5176
+}
+login.{$DOMAIN} {
+	import secure
+	encode
+	reverse_proxy identity:8080
 }

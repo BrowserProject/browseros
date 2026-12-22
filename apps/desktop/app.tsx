@@ -1,91 +1,205 @@
-import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react'
+import {
+  Component,
+  memo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useContext,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { Icon } from '../../packages/ui/icons.tsx'
+import { api, ApiError, readState, root } from '../../packages/sync/index.ts'
+import { layout } from '../../packages/core/index.ts'
+import { local } from '../../packages/core/local.ts'
+import type { Config, State } from '../../packages/contracts/index.ts'
 import {
-  api,
-  ApiError,
-  change,
-  pending,
-  readFile,
-  readState,
-  retry,
-  root,
-} from '../../packages/sync/index.ts'
-import { focus, layout, resume, spawn, type Process } from '../../packages/core/index.ts'
-import { ext, isImage, isMedia, validName } from '../../packages/files/index.ts'
-import type { Config, State, Launch } from '../../packages/contracts/index.ts'
-import {
-  type OS,
+  type Desk,
+  type Question,
   Context,
-  type Dialog,
-  type Menu,
-  apps,
-  installed,
-  allApps,
-  chooseFile,
-  download,
+  area,
+  editable,
+  labels,
+  useDesk,
+  useMedia,
   wallpapers,
-  label,
 } from './model.tsx'
+import { fileUrl, ours, plain, working } from '../system/files.ts'
+import { followBack, settle } from './back.ts'
+import { createDesk } from './desk.tsx'
+import { createDrafts, tidy } from './drafts.ts'
+import { follow } from './follow.ts'
+import { forgetBrowser, preloadBrowser } from '../../packages/runtime/lite.ts'
+import { preloadAll } from './programs.tsx'
+import { longPress } from './touch.ts'
+import { watchUpdate } from './update.ts'
 import { Workspace } from './workspace.tsx'
-import { Shell } from './shell.tsx'
-import { Copy, Scissors, Trash2, FolderOpen, Download, Pencil, Star, RotateCcw } from 'lucide-react'
-import { compress } from '../system/archive.tsx'
-const size = () => {
-  const work = document.querySelector('.work')
-  return {
-    w: work?.clientWidth || document.documentElement.clientWidth,
-    h: work?.clientHeight || document.documentElement.clientHeight - 52,
+import { rehearse, Shell } from './shell.tsx'
+const inTime = <T,>(job: Promise<T>) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Der Server antwortet nicht.')), 20000)
+    job.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+export function Boot() {
+  const [desk, enter] = useState<Desk>(),
+    [config, setConfig] = useState<Config>(),
+    [phase, go] = useState<'start' | 'login' | 'failed'>('start'),
+    [error, fail] = useState('')
+  const [{ start, refresh, leave }] = useState(() => {
+    let current: Desk | undefined, running: Promise<void> | undefined, queued: Promise<void> | undefined
+    async function load() {
+      try {
+        const next = await readState()
+        setConfig(next.config)
+        if (current?.state.id === next.id) {
+          if (current.expired) current.put({ expired: false })
+          return current.apply(next)
+        }
+        await current?.end(current.state.guest)
+        const drafts = createDrafts(next.id, next.guest)
+        enter((current = createDesk(next, refresh, drafts, await drafts.claim())))
+        void tidy(next.id)
+        // Also after a sign-in that led through another page
+        local.remove('signedOut')
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e
+        // A session that ran out may continue. One that was ended, here or in another tab, does not.
+        const over = current?.state.guest || !!local.get('signedOut')
+        if (current && !over && (current.expired || current.processes.some((p) => p.dirty)))
+          return current.put({ expired: true })
+        await current?.end(over)
+        enter((current = undefined))
+        void tidy()
+        go('login')
+        void api<Config>('config').then(forgetBrowser, () => {})
+      }
+    }
+    // One request at a time. Whoever asks while one is running gets the result of the next one.
+    function refresh(): Promise<void> {
+      if (!running) return (running = load().finally(() => (running = undefined)))
+      return (queued ||= running
+        .catch(() => {})
+        .then(() => {
+          queued = undefined
+          return refresh()
+        }))
+    }
+    /** Gives up the desktop of a session that ran out. Its unsaved text waits for the same account. */
+    async function leave() {
+      await current?.end(false)
+      enter((current = undefined))
+      go('login')
+    }
+    async function start() {
+      go('start')
+      fail('')
+      const options = api<Config>('config').then((c) => {
+        setConfig(c)
+        return c
+      })
+      options.catch(() => {})
+      try {
+        await inTime(refresh())
+        if (current) return
+        const { mode } = await inTime(options)
+        if (mode === 'dev' && !local.get('signedOut')) {
+          go('start')
+          await inTime(api('session', { type: 'guest' }))
+          await inTime(refresh())
+        }
+      } catch (e) {
+        if (current) return
+        fail(plain(e))
+        go('failed')
+      }
+    }
+    return { start, refresh, leave }
+  })
+  useEffect(() => void start(), [])
+  if (desk)
+    return (
+      <Context.Provider value={desk} key={desk.state.id}>
+        <Desktop leave={leave} />
+      </Context.Provider>
+    )
+  if (phase !== 'login' || !config)
+    return phase === 'failed' ? <Failed message={error} retry={start} /> : <Splash />
+  return <Login config={config} refresh={refresh} />
+}
+function Splash() {
+  return (
+    <main className="login" role="status" aria-label="BrowserOS startet">
+      <div className="splash">
+        <Icon id="start" size={64} />
+        <p>Verbindung wird aufgebaut …</p>
+      </div>
+    </main>
+  )
+}
+function Failed({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <main className="login">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          retry()
+        }}
+      >
+        <Icon id="start" size={54} />
+        <h1>BrowserOS startet nicht</h1>
+        <p role="alert">{message}</p>
+        <button className="primary" autoFocus>
+          Erneut versuchen
+        </button>
+      </form>
+    </main>
+  )
+}
+/** Last resort for an error in the shell itself. Apps have their own boundary per window. */
+export class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? (
+      <Failed
+        message="Der Desktop wurde wegen eines Fehlers angehalten. Der Neustart öffnet keine früheren Fenster."
+        retry={() => {
+          location.hash = 'safe'
+          location.reload()
+        }}
+      />
+    ) : (
+      this.props.children
+    )
   }
 }
-export function Boot() {
-  const [state, update] = useState<State>(),
-    [config, setConfig] = useState<Config>(),
+function Login({ config, refresh }: { config: Config; refresh: () => Promise<void> }) {
+  const [register, registering] = useState(false),
     [error, fail] = useState(''),
-    [register, registering] = useState(false)
-  const refresh = useCallback(async () => {
-    try {
-      const next = await readState()
-      update((old) => (old && old.id === next.id && old.rev > next.rev ? old : next))
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        update(undefined)
-        return
-      }
-      throw e
-    }
-  }, [])
-  useEffect(() => {
-    void (async () => {
-      const c = await api<Config>('config')
-      setConfig(c)
-      try {
-        update(await readState())
-      } catch (e) {
-        if (
-          e instanceof ApiError &&
-          e.status === 401 &&
-          c.mode === 'dev' &&
-          !localStorage.getItem('signedOut')
-        ) {
-          await api('session', { type: 'guest' })
-          await refresh()
-        } else if (!(e instanceof ApiError)) throw e
-      }
-    })().catch((e) => fail(e.message))
-  }, [refresh])
-  if (state) return <Desktop key={state.id} state={state} refresh={refresh} />
+    [busy, wait] = useState(false)
+  // What the back button did on the desktop is over
+  useEffect(() => void settle(), [])
   async function signIn(data: object) {
+    wait(true)
+    fail('')
     try {
       await api('session', data)
-      localStorage.removeItem('signedOut')
+      local.remove('signedOut')
       await refresh()
     } catch (e) {
-      fail((e as Error).message)
+      fail(plain(e))
+    } finally {
+      wait(false)
     }
   }
   return (
-    <div className="login">
+    <main className="login">
       <form
+        aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
           void signIn({
@@ -96,68 +210,178 @@ export function Boot() {
       >
         <Icon id="start" size={54} />
         <h1>BrowserOS</h1>
-        {config?.oidc ? (
+        {config.oidc ? (
           <button className="primary" type="button" onClick={() => location.assign(root + 'login')}>
             Anmelden
           </button>
         ) : (
-          config && (
-            <>
-              <input
-                required
-                autoComplete="username"
-                name="name"
-                minLength={3}
-                placeholder="Benutzername"
-                aria-label="Benutzername"
-              />
-              <input
-                required
-                type="password"
-                name="password"
-                minLength={10}
-                placeholder="Passwort · ab 10 Zeichen"
-                autoComplete={register ? 'new-password' : 'current-password'}
-                aria-label="Passwort"
-              />
-              <button className="primary">{register ? 'Konto erstellen' : 'Anmelden'}</button>
-              {config.registration && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    registering(!register)
-                    fail('')
-                  }}
-                >
-                  {register ? 'Zur Anmeldung' : 'Neues Konto erstellen'}
-                </button>
-              )}
-              {config.mode === 'dev' && (
-                <button type="button" onClick={() => signIn({ type: 'guest' })}>
-                  Als Gast fortfahren
-                </button>
-              )}
-            </>
-          )
+          <>
+            <input
+              required
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              name="name"
+              minLength={3}
+              placeholder="Benutzername"
+              aria-label="Benutzername"
+            />
+            <input
+              required
+              type="password"
+              name="password"
+              minLength={10}
+              placeholder="Passwort · ab 10 Zeichen"
+              autoComplete={register ? 'new-password' : 'current-password'}
+              aria-label="Passwort"
+            />
+            <button className="primary" disabled={busy}>
+              {register ? 'Konto erstellen' : 'Anmelden'}
+            </button>
+            {config.registration && (
+              <button
+                type="button"
+                onClick={() => {
+                  registering(!register)
+                  fail('')
+                }}
+              >
+                {register ? 'Zur Anmeldung' : 'Neues Konto erstellen'}
+              </button>
+            )}
+            {config.mode === 'dev' && (
+              <button type="button" disabled={busy} onClick={() => signIn({ type: 'guest' })}>
+                Als Gast fortfahren
+              </button>
+            )}
+          </>
         )}
         {error && <p role="alert">{error}</p>}
       </form>
-    </div>
+    </main>
   )
 }
-type Question = Dialog & { done: (s: string | null) => void }
-function Modal({ q }: { q: Question }) {
-  const ref = useRef<HTMLDialogElement>(null)
+/** Covers a desktop whose session has ended until the same account is back. Its windows stay as they are. */
+function Expired({ leave }: { leave: () => void }) {
+  const os = useDesk(),
+    { name, config } = os.state,
+    ref = useRef<HTMLDialogElement>(null)
+  const [error, fail] = useState(''),
+    [busy, wait] = useState(false)
+  useBorrowedFocus(() => {
+    const el = ref.current!
+    el.showModal()
+    return () => el.close?.()
+  })
   useEffect(() => {
-    ref.current?.showModal()
+    // Signed in again in another tab
+    const look = () => {
+      if (!document.hidden) void os.refresh().catch(() => {})
+    }
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+    }
   }, [])
+  async function submit(password: unknown) {
+    if (config.oidc) return void window.open(root + 'login', '_blank')
+    wait(true)
+    fail('')
+    try {
+      await api('session', { type: 'login', name, password })
+      await os.refresh()
+    } catch (e) {
+      fail(plain(e))
+      wait(false)
+    }
+  }
+  const open = os.processes.filter((p) => p.dirty).map((p) => p.title || labels[p.app] || p.app)
   return (
     <dialog
       ref={ref}
+      className="expired"
+      aria-labelledby="expired"
+      onCancel={(e) => e.preventDefault()}
+      // Some browsers close on the second press of Escape all the same
+      onClose={(e) => os.expired && e.currentTarget.showModal()}
+    >
+      <form
+        aria-busy={busy}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit(new FormData(e.currentTarget).get('password'))
+        }}
+      >
+        <h3 id="expired">Sitzung abgelaufen</h3>
+        <p>
+          Melde dich wieder als {name} an. Deine Fenster und der ungespeicherte Text bleiben so lange hier:{' '}
+          {open.join(', ')}
+        </p>
+        {config.oidc ? (
+          <p>Die Anmeldung öffnet sich in einem neuen Tab. Kehre danach in diesen Tab zurück.</p>
+        ) : (
+          <>
+            <input hidden readOnly name="name" autoComplete="username" value={name} />
+            <input
+              autoFocus
+              required
+              type="password"
+              name="password"
+              placeholder="Passwort"
+              aria-label="Passwort"
+              autoComplete="current-password"
+            />
+          </>
+        )}
+        {error && (
+          <p role="alert" className="wrong">
+            {error}
+          </p>
+        )}
+        <footer>
+          <button className="primary" disabled={busy}>
+            Anmelden
+          </button>
+          <button type="button" onClick={leave}>
+            Anderes Konto
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
+/** Puts the focus back where it was before `take` moved it. */
+function useBorrowedFocus(take: () => void | (() => void), from?: Element | null) {
+  useLayoutEffect(() => {
+    const back = (from || document.activeElement) as HTMLElement | null
+    const release = take()
+    return () => {
+      release?.()
+      if (back?.isConnected && back !== document.body) back.focus?.({ preventScroll: true })
+    }
+  }, [])
+}
+function Modal({ q }: { q: Question }) {
+  const ref = useRef<HTMLDialogElement>(null),
+    cancel = useRef<HTMLButtonElement>(null)
+  useBorrowedFocus(() => {
+    const el = ref.current!
+    el.showModal()
+    if (q.danger && !q.choices && q.input === undefined) cancel.current?.focus()
+    // As long as it is open, nothing outside of it can take the focus.
+    return () => el.close?.()
+  })
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="question"
       onCancel={(e) => {
         e.preventDefault()
         q.done(null)
       }}
+      onClose={() => q.done(null)}
     >
       <form
         onSubmit={(e) => {
@@ -165,12 +389,18 @@ function Modal({ q }: { q: Question }) {
           q.done(String(new FormData(e.currentTarget).get('answer') ?? 'ok'))
         }}
       >
-        <h3>{q.title}</h3>
+        <h3 id="question">{q.title}</h3>
         {q.message && <p>{q.message}</p>}
         {q.input !== undefined && (
           <input
             autoFocus
-            onFocus={(e) => e.target.select()}
+            aria-labelledby="question"
+            autoComplete="off"
+            // The name without its ending, which is rarely meant to change
+            onFocus={({ target: t }) => {
+              const end = t.value.lastIndexOf('.')
+              t.setSelectionRange(0, end > 0 ? end : t.value.length)
+            }}
             name="answer"
             defaultValue={q.input}
             required
@@ -178,7 +408,7 @@ function Modal({ q }: { q: Question }) {
           />
         )}
         {q.choices && (
-          <select name="answer" required>
+          <select name="answer" required aria-labelledby="question">
             {q.choices.map(([id, title]) => (
               <option key={id} value={id}>
                 {title}
@@ -188,7 +418,7 @@ function Modal({ q }: { q: Question }) {
         )}
         <footer>
           <button className={q.danger ? 'danger' : 'primary'}>{q.ok || 'OK'}</button>
-          <button type="button" onClick={() => q.done(null)}>
+          <button type="button" ref={cancel} onClick={() => q.done(null)}>
             Abbrechen
           </button>
         </footer>
@@ -196,438 +426,223 @@ function Modal({ q }: { q: Question }) {
     </dialog>
   )
 }
-function Desktop({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
-  const s = state.settings
-  const [desk, switchTo] = useState(0),
-    [panel, show] = useState(''),
-    [busy, work] = useState(0),
-    [online, connect] = useState(navigator.onLine)
-  const [logs, log] = useState<string[]>([]),
-    [toast, pop] = useState(''),
-    [menus, context] = useState<{ x: number; y: number; items: Menu }>()
-  const [questions, ask] = useState<Question[]>([]),
-    [clip, clipboard] = useState<OS['clip']>()
-  const timer = useRef<number>(0)
-  const notify = useCallback((msg: string) => {
-    log((a) => [msg, ...a].slice(0, 50))
-    pop(msg)
-    clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => pop(''), 3800)
-  }, [])
-  const [processes, list] = useState<Process[]>(() => {
-    if (!s.restore || location.hash === '#safe') return []
-    try {
-      return resume(JSON.parse(localStorage.getItem('layout:' + state.id) || '[]'), size()).filter(
-        (p) => allApps(state).includes(p.app) && !p.app.includes('.') && !p.service,
-      )
-    } catch {
-      return []
-    }
+function Questions() {
+  const [q] = useDesk().questions
+  return q && <Modal key={q.id} q={q} />
+}
+function Popup({ m }: { m: NonNullable<Desk['menus']> }) {
+  const os = useDesk(),
+    ref = useRef<HTMLDivElement>(null)
+  const items = () => [...ref.current!.querySelectorAll('button')]
+  useBorrowedFocus(() => {
+    const el = ref.current!,
+      desk = el.offsetParent || document.documentElement
+    const place = (at: number, size: number, space: number) =>
+      Math.max(4, Math.min((at * 100) / os.zoom, space - size - 4)) + 'px'
+    el.style.left = place(m.x, el.offsetWidth, desk.clientWidth)
+    el.style.top = place(m.y, el.offsetHeight, desk.clientHeight)
+    items()[0]?.focus({ preventScroll: true })
+  }, m.from)
+  const close = () => os.put({ menus: undefined }),
+    icons = m.items.some((entry) => entry?.[2])
+  function keys(e: KeyboardEvent) {
+    const list = items(),
+      at = list.indexOf(document.activeElement as HTMLButtonElement)
+    const to =
+      e.key === 'ArrowDown'
+        ? at + 1
+        : e.key === 'ArrowUp'
+          ? at - 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? -1
+              : undefined
+    if (to !== undefined) list.at(to % list.length)?.focus()
+    else if (e.key === 'Escape' || e.key === 'Tab') close()
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return (
+    <div className="menu glass" role="menu" ref={ref} onKeyDown={keys}>
+      {m.items.map(
+        (entry, i) =>
+          entry && (
+            <button
+              key={i}
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                close()
+                entry[1]()
+              }}
+            >
+              {icons && <i>{entry[2]}</i>}
+              {entry[0]}
+            </button>
+          ),
+      )}
+    </div>
+  )
+}
+function Menus() {
+  const { menus } = useDesk()
+  return menus && <Popup key={menus.id} m={menus} />
+}
+function Toast() {
+  const os = useDesk()
+  return (
+    <div role="status">
+      {os.work ? (
+        <div className="toast glass">
+          <span>{os.work}</span>
+          {os.stop && <button onClick={os.stop}>Abbrechen</button>}
+        </div>
+      ) : os.toast && (os.alarm || !os.state.settings.mute) ? (
+        <button className="toast glass" onClick={() => os.put({ toast: '' })}>
+          {os.toast}
+        </button>
+      ) : (
+        os.update &&
+        !os.state.settings.mute && (
+          <div className="toast glass">
+            <span>BrowserOS wurde aktualisiert.</span>
+            <button onClick={() => location.reload()}>Neu laden</button>
+            <button onClick={() => os.put({ update: false })}>Später</button>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+/** Remembers the open windows on this device. */
+function remember(os: Desk) {
+  const save = () => {
+    const screen = area(),
+      windows = layout(os.processes, screen, true)
+    local.set('layout:' + os.state.id, JSON.stringify({ screen, windows }))
+  }
+  let timer = 0,
+    last = os.processes
+  const stop = os.watch(() => {
+    if (last === os.processes) return
+    last = os.processes
+    clearTimeout(timer)
+    timer = window.setTimeout(save, 300)
   })
-  const [zoom, setZoom] = useState(Number(localStorage.getItem('zoom:' + state.id) || 100))
-  useEffect(() => {
-    const rootEl = document.documentElement
-    rootEl.style.zoom = String(zoom / 100)
+  const warn = (e: BeforeUnloadEvent) => {
+    if (!working() && !os.processes.some((p) => p.dirty)) return
+    e.preventDefault()
+    e.returnValue = true
+  }
+  const leave = () => {
+    clearTimeout(timer)
+    save()
+  }
+  window.addEventListener('beforeunload', warn)
+  window.addEventListener('pagehide', leave)
+  return () => {
+    clearTimeout(timer)
+    stop()
+    window.removeEventListener('beforeunload', warn)
+    window.removeEventListener('pagehide', leave)
+  }
+}
+/** Shrinks the desktop to the part above the on-screen keyboard and shows the focused field there. */
+function aboveKeyboard(main: HTMLElement) {
+  const view = window.visualViewport
+  if (!view) return () => {}
+  const update = () => {
+    const gone = document.documentElement.clientHeight - view.height
+    const open = Math.abs(view.scale - 1) < 0.02 && gone > 120 && editable(document.activeElement)
+    main.toggleAttribute('data-keyboard', open)
+    main.style.setProperty('--visible', open ? view.height + 'px' : '')
+    main.style.setProperty('--shift', open ? view.offsetTop + 'px' : '')
+    if (open) document.activeElement!.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // iOS leaves the page moved after the keyboard has closed, which puts the taskbar under its own bar
+    else if (Math.abs(view.scale - 1) < 0.02 && (window.scrollX || window.scrollY)) window.scrollTo(0, 0)
+  }
+  view.addEventListener('resize', update)
+  view.addEventListener('scroll', update)
+  main.addEventListener('focusin', update)
+  return () => {
+    view.removeEventListener('resize', update)
+    view.removeEventListener('scroll', update)
+    main.removeEventListener('focusin', update)
+  }
+}
+const Desktop = memo(function Desktop({ leave }: { leave: () => void }) {
+  const os = useDesk(),
+    desk = useContext(Context),
+    s = os.state.settings,
+    zoom = s.scale,
+    main = useRef<HTMLElement>(null)
+  const night = useMedia('(prefers-color-scheme:dark)')
+  useLayoutEffect(() => {
+    const { style } = document.documentElement
+    style.zoom = String(zoom / 100)
     window.dispatchEvent(new Event('resize'))
     return () => {
-      rootEl.style.zoom = ''
+      style.zoom = ''
     }
   }, [zoom])
   useEffect(() => {
-    const handler = (e: PromiseRejectionEvent) => {
-      notify(e.reason?.message || 'Aktion fehlgeschlagen')
+    const failed = (e: PromiseRejectionEvent) => {
+      // What others throw is English and nobody here can do anything about it. The browser logs it
+      if (!ours(e.reason)) return
+      os.notify(plain(e.reason))
       e.preventDefault()
     }
-    const sync = async () => {
-      try {
-        const conflicts = await retry(state.id)
-        if (conflicts) notify('Konfliktkopien in Dokumente abgelegt')
-        await refresh()
-        connect(true)
-      } catch (e) {
-        connect(false)
-        if (e instanceof ApiError) notify(e.message)
-      }
-    }
-    const events = new EventSource(root + 'events')
-    events.onopen = sync
-    events.onmessage = () => refresh().catch(() => connect(false))
-    events.onerror = () => {
-      connect(false)
-      void refresh().catch(() => {})
-    }
-    window.addEventListener('online', sync)
-    window.addEventListener('unhandledrejection', handler)
-    return () => {
-      clearTimeout(timer.current)
-      events.close()
-      window.removeEventListener('online', sync)
-      window.removeEventListener('unhandledrejection', handler)
-    }
-  }, [state.id, refresh, notify])
-  useEffect(() => {
-    const save = () =>
-      localStorage.setItem(
-        'layout:' + state.id,
-        JSON.stringify(
-          layout(
-            processes.filter((p) => p.workspace === desk),
-            size(),
-          ),
-        ),
-      )
-    const timeout = setTimeout(save, 300)
-    const warn = (e: BeforeUnloadEvent) => {
-      save()
-      if (processes.some((p) => p.dirty)) {
-        e.preventDefault()
-        e.returnValue = true
-      }
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => {
-      clearTimeout(timeout)
-      window.removeEventListener('beforeunload', warn)
-    }
-  }, [processes, state.id, desk])
-  useEffect(() => {
-    list((old) =>
-      old.filter((p) => allApps(state).includes(p.app) && (!p.service || !!state.installed.private)),
-    )
-  }, [state.installed, state.catalog])
-  const os: OS = {
-    state,
-    refresh,
-    processes,
-    workspace: desk,
-    switchTo,
-    busy,
-    online,
-    notify,
-    ask: (d) =>
-      new Promise((resolve) =>
-        ask((a) => [
-          ...a,
-          {
-            ...d,
-            done: (answer) => {
-              ask((a) => a.slice(1))
-              resolve(answer)
-            },
-          },
-        ]),
-      ),
-    menu: (e, items) => {
-      e.preventDefault()
-      e.stopPropagation()
-      show('')
-      context({ x: e.clientX, y: e.clientY, items })
-    },
-    patch: (pid, data) => list((l) => l.map((p) => (p.pid === pid ? { ...p, ...data } : p))),
-    focus: (pid) => {
-      show('')
-      list((l) => focus(l, pid))
-    },
-    close: async (pid, force = false) => {
-      if (
-        !force &&
-        processes.find((p) => p.pid === pid)?.dirty &&
-        !(await os.ask({
-          title: 'Ungespeicherte Änderungen',
-          message: 'Änderungen verwerfen und Fenster schließen?',
-          ok: 'Verwerfen',
-          danger: true,
-        }))
-      )
-        return
-      list((l) => l.filter((p) => p.pid !== pid))
-    },
-    launch(input) {
-      const launch: Launch =
-        typeof input === 'string'
-          ? input === 'trash' || input === 'pc'
-            ? { app: 'explorer', folder: input === 'trash' ? 'trash' : 'home' }
-            : { app: input }
-          : input
-      const app = launch.app
-      const manifest = installed(state).find((r) => r.manifest.id === app)?.manifest
-      if (!allApps(state).includes(app)) {
-        notify('App nicht installiert')
-        return
-      }
-      show('')
-      list((l) => {
-        const current = l.find(
-          (p) =>
-            p.workspace === desk &&
-            p.app === app &&
-            ((manifest && manifest.instances !== 'multiple') ||
-              (launch.file
-                ? p.file === launch.file
-                : ['settings', 'store', 'tasks', 'private', 'space'].includes(app))),
-        )
-        if (current) {
-          const next = focus(l, current.pid)
-          if (manifest && launch.file) next[next.length - 1] = { ...next.at(-1)!, file: launch.file }
-          if (launch.folder && ['settings', 'store'].includes(app))
-            next[next.length - 1] = { ...next.at(-1)!, folder: launch.folder }
-          return next
-        }
-        const [, w, h] = apps[app] || [app, manifest?.window?.width || 720, manifest?.window?.height || 500]
-        return [...l, 'pid' in launch ? (launch as Process) : spawn(launch, size(), l.length, w, h, desk)]
-      })
-    },
-    open(i, app) {
-      if (i.folder) {
-        os.launch({ app: 'explorer', folder: i.id })
-        return
-      }
-      if (!app && ext(i.name) === '.bosapp') {
-        void (async () => {
-          const bytes = await (await readFile(i.id)).arrayBuffer()
-          const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
-            b.toString(16).padStart(2, '0'),
-          ).join('')
-          const approved = state.catalog.find((r) => r.hash === digest && r.status === 'approved')
-          if (!approved) return notify('Dieses Paket hat keine Freigabe im App Store.')
-          os.launch({ app: 'store', folder: approved.manifest.id })
-        })()
-        return
-      }
-      const chosen = app || s.defaults[ext(i.name)]
-      os.launch({
-        app:
-          chosen && allApps(state).includes(chosen)
-            ? chosen
-            : isImage(i.name)
-              ? 'viewer'
-              : isMedia(i.name)
-                ? 'player'
-                : ext(i.name) === '.zip'
-                  ? 'archive'
-                  : 'editor',
-        file: i.id,
-      })
-      void os.set({ recent: [i.id, ...s.recent.filter((k) => k !== i.id)].slice(0, 15) })
-    },
-    async act(cmd, body) {
-      work((n) => n + 1)
-      try {
-        const result = await change(state.id, cmd, body)
-        if (result.conflict) notify('Neuere Version gefunden. Konfliktkopie in Dokumente gespeichert.')
-        await refresh()
-        return result
-      } finally {
-        work((n) => n - 1)
-      }
-    },
-    async set(patch) {
-      if (patch.scale) {
-        setZoom(patch.scale)
-        localStorage.setItem('zoom:' + state.id, String(patch.scale))
-        return {}
-      }
-      return os.act({ type: 'settings', patch })
-    },
-    async logout(lock) {
-      if ((await pending(state.id)).length) {
-        notify('Erst vorgemerkte Dateien synchronisieren.')
-        return
-      }
-      if (
-        (processes.some((p) => p.dirty) || state.guest) &&
-        !(await os.ask({
-          title: state.guest ? 'Gastsitzung beenden?' : 'Änderungen verwerfen?',
-          message: state.guest
-            ? 'Beim Verlassen geht der Zugriff auf deine Gastdateien verloren.'
-            : 'Ungespeicherte Änderungen gehen verloren.',
-          ok: 'Fortfahren',
-        }))
-      )
-        return
-      localStorage.setItem('signedOut', '1')
-      await api(state.guest ? 'delete' : 'logout', {})
-      location.reload()
-    },
-    clip,
-    copy: (ids, cut) => clipboard({ ids, cut }),
-    async paste(parent) {
-      if (clip) {
-        for (const id of clip.ids) await os.act({ type: 'file', op: clip.cut ? 'move' : 'copy', id, parent })
-        if (clip.cut) clipboard(undefined)
-      }
-    },
-    async files(op, items, parent) {
-      if (
-        op === 'purge' &&
-        !(await os.ask({
-          title: 'Endgültig löschen?',
-          message: 'Diese Aktion lässt sich nicht rückgängig machen.',
-          ok: 'Löschen',
-          danger: true,
-        }))
-      )
-        return
-      for (const i of items) {
-        const name = op === 'rename' ? await os.ask({ title: 'Umbenennen', input: i.name }) : undefined
-        if (name === null) return
-        await os.act({ type: 'file', op, id: i.id, parent, name })
-      }
-    },
-    async newItem(parent, folder) {
-      const name = await os.ask({
-        title: folder ? 'Neuer Ordner' : 'Neues Textdokument',
-        input: folder ? 'Neuer Ordner' : 'Dokument.txt',
-        ok: 'Erstellen',
-      })
-      if (!name) return
-      if (!validName(name)) return notify('Ungültiger Dateiname')
-      await os.act({ type: 'create', name, folder, parent })
-    },
-    async upload(parent, files) {
-      for (const file of files || (await chooseFile('', true)))
-        await os.act({ type: 'write', parent, name: file.name }, file)
-    },
-    fileMenu(items, parent) {
-      const i = items[0]
-      if (i.trash)
-        return [
-          ['Wiederherstellen', () => os.files('restore', items), <RotateCcw />],
-          ['Endgültig löschen', () => os.files('purge', items), <Trash2 />],
-        ]
-      const choices = [
-        'editor',
-        'viewer',
-        'player',
-        ...installed(state)
-          .filter((r) => r.manifest.permissions.includes('files.open'))
-          .map((r) => r.manifest.id),
-      ]
-      return [
-        ['Öffnen', () => os.open(i), <FolderOpen />],
-        !i.folder
-          ? [
-              'Öffnen mit …',
-              async () => {
-                const app = await os.ask({
-                  title: 'Öffnen mit',
-                  choices: choices.map((k) => [k, label(state, k)]),
-                })
-                if (app) os.open(i, app)
-              },
-            ]
-          : null,
-        [
-          'Ausschneiden',
-          () =>
-            os.copy(
-              items.map((i) => i.id),
-              true,
-            ),
-          <Scissors />,
-        ],
-        [
-          'Kopieren',
-          () =>
-            os.copy(
-              items.map((i) => i.id),
-              false,
-            ),
-          <Copy />,
-        ],
-        ['Umbenennen', () => os.files('rename', [i]), <Pencil />],
-        [
-          i.favorite ? 'Favorit entfernen' : 'Zu Favoriten hinzufügen',
-          () => os.files('favorite', [i]),
-          <Star />,
-        ],
-        !i.folder ? ['Herunterladen', () => download(root + 'file/' + i.id, i.name), <Download />] : null,
-        items.every((i) => !i.folder) ? ['Als ZIP komprimieren', () => compress(os, items, i.parent)] : null,
-        isImage(i.name) ? ['Als Hintergrund festlegen', () => os.set({ wallpaper: i.id })] : null,
-        i.history.length
-          ? [
-              'Frühere Versionen',
-              async () => {
-                const v = await os.ask({
-                  title: 'Version wiederherstellen',
-                  choices: i.history.map((v) => [
-                    String(v.rev),
-                    new Date(v.time).toLocaleString() + ' · v' + v.rev,
-                  ]),
-                })
-                if (v) await os.act({ type: 'file', op: 'version', id: i.id, version: Number(v) })
-              },
-            ]
-          : null,
-        ['Löschen', () => os.files('delete', items), <Trash2 />],
-      ]
-    },
-  }
-  const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches)
-  const wall = wallpapers[s.wallpaper] || 'url("' + root + 'file/' + encodeURIComponent(s.wallpaper) + '")'
-  const clear = () => {
-    context(undefined)
-    show('')
-  }
+    window.addEventListener('unhandledrejection', failed)
+    const stop = [
+      remember(os),
+      aboveKeyboard(main.current!),
+      longPress(main.current!, () => !!os.menus),
+      watchUpdate(desk),
+      followBack(desk),
+      () => window.removeEventListener('unhandledrejection', failed),
+    ]
+    preloadAll(Object.keys(os.state.installed).length > 0)
+    rehearse(desk)
+    return () => stop.forEach((f) => f())
+  }, [])
+  const { expired } = os
+  useEffect(() => (expired ? undefined : follow(os)), [expired])
+  const lite = !!os.state.installed.browser
+  useEffect(() => (lite ? preloadBrowser(os) : undefined), [lite])
+  const dark = s.theme === 'dark' || (s.theme === 'auto' && night)
+  const own = os.state.items.find((i) => i.id === s.wallpaper),
+    wall = wallpapers[s.wallpaper] || (own ? 'url("' + fileUrl(own) + '")' : wallpapers.bloom)
   return (
-    <Context.Provider value={{ ...os, state: { ...state, settings: { ...s, scale: zoom } } }}>
-      <main
-        className={
-          'desktop ' + (dark ? 'dark ' : '') + (s.contrast ? 'contrast ' : '') + (s.reduced ? 'reduced' : '')
-        }
-        style={{ '--accent': s.accent, '--wall': wall, '--factor': zoom / 100 } as CSSProperties}
-        onPointerDownCapture={(e) => {
-          const t = e.target as HTMLElement
-          if (!t.closest('.menu')) context(undefined)
-          if (!t.closest('.panel,.bar')) show('')
-        }}
-        onContextMenu={(e) => {
-          if (!(e.target as HTMLElement).closest('input,textarea')) e.preventDefault()
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') clear()
-        }}
-      >
-        <Workspace replace={list} />
-        <Shell panel={panel} show={show} logs={logs} clearLogs={() => log([])} replace={list} />
-        {toast && !s.mute && (
-          <button className="toast glass" onClick={() => pop('')}>
-            {toast}
-          </button>
-        )}
-        {menus && (
-          <div
-            className="menu glass"
-            style={{
-              left: Math.max(4, Math.min(menus.x / (zoom / 100), innerWidth / (zoom / 100) - 264)),
-              top: Math.max(
-                4,
-                Math.min(
-                  menus.y / (zoom / 100),
-                  innerHeight / (zoom / 100) - menus.items.filter(Boolean).length * 36 - 20,
-                ),
-              ),
-            }}
-          >
-            {menus.items.map(
-              (entry, i) =>
-                entry && (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      context(undefined)
-                      entry[1]()
-                    }}
-                  >
-                    {entry[2]}
-                    {entry[0]}
-                  </button>
-                ),
-            )}
-          </div>
-        )}
-        {questions[0] && <Modal key={questions[0].title} q={questions[0]} />}
-      </main>
-    </Context.Provider>
+    <main
+      ref={main}
+      className={
+        'desktop ' + (dark ? 'dark ' : '') + (s.contrast ? 'contrast ' : '') + (s.reduced ? 'reduced' : '')
+      }
+      style={{ '--accent': s.accent, '--wall': wall, '--factor': zoom / 100 } as CSSProperties}
+      onPointerDownCapture={(e) => {
+        const t = e.target as HTMLElement
+        if (os.menus && !t.closest('.menu')) os.put({ menus: undefined })
+        if (!t.closest('.panel,.bar,.menu')) os.show('')
+      }}
+      onContextMenu={(e) => {
+        if (!editable(e.target)) e.preventDefault()
+      }}
+      // A file dropped next to a target would replace the desktop in this tab.
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+    >
+      <Workspace />
+      <Shell />
+      <Toast />
+      <Menus />
+      <Questions />
+      {expired && <Expired leave={leave} />}
+    </main>
   )
-}
+})

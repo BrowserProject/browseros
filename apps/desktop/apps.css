@@ -1,4 +1,53 @@
+/* Windows and not the screen decide about the layout, also about their height */
+.explorer,
+.settings,
+.editor,
+.calculator {
+  container-type: size;
+}
+.desktop {
+  --tint: var(--accent);
+}
+.desktop.dark {
+  --tint: color-mix(in srgb, var(--accent) 50%, white);
+}
+.desktop.contrast {
+  --tint: CanvasText;
+}
+.contrast .selected,
+.contrast .file.current {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.fill {
+  height: 100%;
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.narrow {
+  display: none;
+}
+.hint {
+  background: var(--select);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 12px;
+  flex: none;
+}
+.hint button {
+  border-color: var(--line);
+}
+.over {
+  outline: 2px dashed var(--tint);
+  outline-offset: -2px;
+}
 aside {
+  position: relative;
   background: var(--bg);
   padding: 12px 8px;
   border-right: 1px solid var(--line);
@@ -27,7 +76,7 @@ aside button.selected:before {
   width: 3px;
   height: 18px;
   border-radius: 4px;
-  background: var(--accent);
+  background: var(--tint);
   position: absolute;
   left: 0;
 }
@@ -52,6 +101,13 @@ aside button.selected:before {
 }
 .tabs .selected {
   background: var(--paper);
+}
+.tabs button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs > div > button:first-child {
+  min-width: 0;
 }
 .tabs button {
   padding: 6px 12px;
@@ -88,12 +144,25 @@ aside button.selected:before {
   overflow: auto;
   scrollbar-width: none;
 }
+.location .path {
+  position: relative;
+}
 .path button {
   padding: 4px;
+  flex: none;
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
 }
 .tools {
   padding-block: 7px;
   gap: 5px;
+}
+.tools > * {
+  flex: none;
+}
+.tools > .grow {
+  flex: 1;
 }
 .tools i {
   height: 19px;
@@ -104,8 +173,12 @@ aside button.selected:before {
   font-size: 12.5px;
   padding: 6px 8px;
 }
-.tools button svg:not(.icon) {
-  color: var(--accent);
+.tools a {
+  padding: 6px 8px;
+}
+.tools button:not(.primary) svg:not(.icon),
+.tools a svg {
+  color: var(--tint);
 }
 .tools select {
   padding: 4px 6px;
@@ -120,59 +193,128 @@ aside button.selected:before {
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
 }
-.files {
+.fileArea {
+  position: relative;
+  /* An opaque ground lets the browser scroll without painting again. */
+  background: var(--paper);
+}
+.files,
+.details {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  align-content: start;
+  box-sizing: border-box;
+  outline: none;
+  overflow: clip;
+}
+.files {
   gap: 6px;
-  margin: 0 0 18px;
 }
-.files button {
-  padding: 7px 3px;
-  white-space: normal;
-  align-items: flex-start;
+.files + h3 {
+  margin-top: 18px;
 }
-.files button span {
+/* No position and no overflow here: each of these would make every file a layer that is painted on its own. */
+.file {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  min-width: 0;
+  font-size: 12px;
+  -webkit-touch-callout: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .file:hover {
+    background: var(--hover);
+  }
+}
+.file.selected {
+  background: var(--select);
+}
+:focus-visible > .file.current {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.file.faded {
+  opacity: 0.55;
+}
+.files .file > span {
   display: flex;
   flex-direction: column;
   align-items: center;
-  overflow-wrap: anywhere;
-  font-size: 12px;
   gap: 4px;
-  max-width: 100%;
+  padding: 7px 4px;
+  text-align: center;
 }
-.files img {
+.files .name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.drawing {
+  display: contents;
+}
+.thumb {
   height: 52px;
   width: 86px;
   object-fit: contain;
 }
-.details button,
+.tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--muted);
+  border-radius: 5px;
+  background: var(--paper);
+}
+.selected .tick {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+.files.picking .file {
+  position: relative;
+}
+.files .tick {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+}
+.details .file,
 .filehead {
   display: grid;
-  grid-template-columns: 1fr 31% 15%;
-  gap: 0;
-  width: 100%;
-  padding: 4px 0;
-  text-align: left;
-  font-size: 12px;
+  grid-template-columns: minmax(0, 1fr) 31% 15%;
 }
-.details span {
+.details .file > span {
   display: flex;
   align-items: center;
   gap: 7px;
   overflow: hidden;
   padding: 0 8px;
   color: var(--muted);
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.details button span:first-child {
+.details .file > span:first-child {
   color: var(--ink);
 }
-.filehead span + span {
-  border-left: 1px solid var(--line);
-}
 .filehead {
-  padding: 7px 0;
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
+}
+.filehead button {
+  justify-content: flex-start;
+  font-size: 12px;
+  border-radius: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.filehead button + button {
+  border-left-color: var(--line);
 }
 .drive {
   text-align: left;
@@ -187,18 +329,40 @@ progress {
   appearance: none;
   border: 0;
 }
-progress::-webkit-progress-bar {
+progress {
   background: var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+/* On its own: in a list with other selectors the build drops it. */
+progress::-webkit-progress-bar {
+  background: none;
 }
 progress::-webkit-progress-value {
-  background: var(--accent);
+  background: var(--tint);
+}
+progress::-moz-progress-bar {
+  background: var(--tint);
 }
 .status {
+  flex: none;
   background: var(--bg);
   border-top: 1px solid var(--line);
   font-size: 11.5px;
   color: var(--muted);
   padding: 5px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status > span {
+  flex: 1;
+  min-width: 0;
+}
+.status > button {
+  margin-block: -3px;
+  color: var(--ink);
+  background: var(--hover);
 }
 .empty {
   color: var(--muted);
@@ -207,8 +371,14 @@ progress::-webkit-progress-value {
   overflow: auto;
 }
 .settings,
-.pad.scroll {
+.content .pad.scroll {
   background: var(--bg);
+}
+.content > .pad.scroll {
+  height: 100%;
+}
+.content .pad > button + p {
+  margin-top: 12px;
 }
 .settings aside {
   width: 208px;
@@ -219,7 +389,7 @@ progress::-webkit-progress-value {
   padding: 10px;
 }
 .settings aside button svg:not(.icon) {
-  color: var(--accent);
+  color: var(--tint);
 }
 .profile {
   padding: 0 6px 20px;
@@ -312,10 +482,13 @@ progress::-webkit-progress-value {
   border: 5px solid #252932;
   box-shadow: 0 2px 5px #1113;
 }
-.looks h4 {
+.looks h3 {
+  font-size: 13px;
+  font-weight: 540;
   margin-bottom: 8px;
 }
 .swatches {
+  flex-wrap: wrap;
   display: flex;
   gap: 5px;
   margin: 0 0 10px;
@@ -335,7 +508,7 @@ progress::-webkit-progress-value {
 .store .feature {
   background:
     linear-gradient(90deg, #0c2352cc, #031c7e33),
-    url(/bloom.webp) center/cover;
+    var(--bloom) center/cover;
   border-radius: 10px;
   color: white;
   position: relative;
@@ -364,10 +537,15 @@ progress::-webkit-progress-value {
   white-space: pre-line;
 }
 .storeitem .info {
+  padding-inline: 0;
   justify-content: flex-start;
   text-align: left;
   gap: 14px;
   white-space: normal;
+}
+.storeitem .version {
+  flex-wrap: wrap;
+  margin: 8px 0;
 }
 .store .pad > .row:first-child {
   margin-bottom: 16px;
@@ -380,8 +558,13 @@ progress::-webkit-progress-value {
   height: 100px;
   margin: 12px 0;
 }
+.editor textarea:focus-visible {
+  outline: none;
+}
 .editor textarea {
   flex: 1;
+  min-height: 0;
+  overflow-wrap: anywhere;
   padding: 16px;
   resize: none;
   border: none;
@@ -390,17 +573,82 @@ progress::-webkit-progress-value {
     15px/1.65 ui-monospace,
     monospace;
 }
+.bigtext {
+  flex: 1;
+  min-height: 0;
+  user-select: text;
+}
+.bigtext .cm-editor {
+  height: 100%;
+  outline: none;
+}
+.bigtext .cm-scroller {
+  font:
+    15px/1.65 ui-monospace,
+    monospace;
+}
+.bigtext .cm-content {
+  padding: 16px 0;
+  caret-color: var(--ink);
+}
+.bigtext .cm-line {
+  padding: 0 16px;
+}
+.bigtext .cm-cursor {
+  border-left-color: var(--ink);
+}
+.bigtext .cm-panels {
+  color: var(--ink);
+  background: var(--bg);
+  border-color: var(--line);
+}
+.bigtext .cm-panel :is(.cm-button, .cm-textfield) {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.bigtext .cm-selectionBackground {
+  background: color-mix(in srgb, var(--accent) 35%, transparent) !important;
+}
 .media {
   background: #141414;
-  display: grid;
-  place-items: center;
+  color: #e8eaf0;
+  display: flex;
   overflow: auto;
 }
-.media img,
+.media > * {
+  margin: auto;
+  flex: none;
+}
+.media > p {
+  padding: 20px;
+  flex: 0 1 auto;
+}
+.media > div {
+  position: relative;
+}
+.media img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+}
 .media video {
   max-width: 100%;
   max-height: 100%;
-  min-height: 0;
+}
+.media audio {
+  width: min(94%, 520px);
+}
+.capture video {
+  background: #121724;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  min-height: 90px;
+  width: 100%;
+}
+.capture > *:not(video) {
+  flex: none;
 }
 .calculator {
   height: 100%;
@@ -409,22 +657,33 @@ progress::-webkit-progress-value {
   flex-direction: column;
   padding: 12px;
   text-align: right;
+  overflow: auto;
+}
+.calculator:focus-visible {
+  outline: none;
 }
 .calculator output {
-  font-size: 36px;
+  font-size: clamp(18px, 9cqh, 36px);
   font-weight: 600;
-  padding: 6px;
+  padding: 1cqh 6px;
   overflow: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  flex: none;
+  user-select: text;
 }
 .calculator > div {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  flex: 1;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(1px, 1cqh, 4px);
+  flex: 1 0 auto;
+  height: 100px;
 }
 .calculator button {
-  font-size: 18px;
+  font-size: clamp(12px, 4.6cqh, 18px);
   border: 1px solid var(--line);
+  padding: 0;
 }
 .calculator button:not(.primary) {
   background-color: var(--paper);
@@ -437,7 +696,11 @@ progress::-webkit-progress-value {
   user-select: text;
   font: 14px/1.6 monospace;
 }
+.terminal .name {
+  max-width: 45%;
+}
 .terminal pre {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -449,6 +712,26 @@ progress::-webkit-progress-value {
   box-shadow: none;
   flex: 1;
   padding: 0;
+}
+.drive svg:not(.icon):not(.icon svg) {
+  width: 38px;
+  height: 38px;
+}
+.explorer aside svg:not(.icon):not(.icon svg) {
+  width: 21px;
+  height: 21px;
+}
+.terminal input:focus-visible {
+  outline: none;
+}
+.explorer aside {
+  padding-top: 9px;
+}
+.explorer aside button {
+  padding-block: 7px;
+}
+.appgrid button {
+  min-height: 86px;
 }
 @container (max-width:720px) {
   .settings aside {
@@ -470,38 +753,103 @@ progress::-webkit-progress-value {
   .store .pad > .row {
     flex-wrap: wrap;
   }
+  .task > .row {
+    flex-wrap: wrap;
+  }
 }
 @container (max-width:540px) {
-  aside,
-  .settings aside {
-    width: 53px;
-    padding: 5px;
+  .split:has(> aside) {
+    flex-direction: column;
   }
-  aside button,
+  .split > aside,
+  .settings aside {
+    width: auto;
+    display: flex;
+    gap: 2px;
+    padding: 4px 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+  .split > aside button,
   .settings aside button {
-    font-size: 0;
-    gap: 0;
-    justify-content: center;
-    padding: 9px;
+    width: auto;
+    flex: none;
+    margin: 0;
+    gap: 7px;
+    padding: 6px 10px;
+  }
+  aside button.selected:before {
+    width: auto;
+    height: 3px;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
   }
   .profile {
     display: none;
   }
-  .location .search {
+  .tabs:not(.many),
+  .wide,
+  .location .search,
+  .finding .path {
     display: none;
+  }
+  .narrow {
+    display: inline-flex;
+  }
+  .location.finding .search {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin-inline: 6px;
   }
   .location,
   .tools {
-    padding-inline: 5px;
+    padding: 4px 5px;
+  }
+  .tools {
+    gap: 0;
+    padding-inline: 2px;
+  }
+  .tools button {
+    padding-inline: 6px;
+  }
+  /* The row for a selection has room */
+  .tools[role='group'] {
+    padding-inline: 14px;
+  }
+  .tools[role='group'] button {
+    padding-inline: 14px;
+  }
+  .tools select {
+    flex-shrink: 1;
+  }
+  /* What cannot be used makes room, and a file name stands in the title bar anyway. */
+  .tools i,
+  .explorer .tools button:disabled,
+  .tools > .name {
+    display: none;
+  }
+  .tools:has(> .name) {
+    justify-content: space-between;
+  }
+  .store .pad > .row .search {
+    flex: 1 1 100%;
   }
   .fileArea {
     padding: 6px;
   }
-  .details button,
   .filehead {
-    grid-template-columns: 1fr 25%;
+    top: -6px;
   }
-  .details span:nth-child(2) {
+  .details .file,
+  .filehead {
+    grid-template-columns: minmax(0, 1fr) 25%;
+  }
+  .details .file > span:nth-child(2),
+  .filehead button:nth-child(2) {
     display: none;
   }
   .looks {
@@ -510,17 +858,88 @@ progress::-webkit-progress-value {
   .card {
     white-space: normal;
   }
+  .card select {
+    max-width: 100%;
+  }
 }
-.drive svg:not(.icon) {
-  width: 38px;
-  height: 38px;
+@container (max-height:300px) {
+  .tabs:not(.many),
+  .status {
+    display: none;
+  }
+  .location,
+  .tools {
+    padding-block: 2px;
+  }
+  .calculator > small {
+    display: none;
+  }
 }
-.explorer aside {
-  padding-top: 9px;
+@container (max-width:540px) and (max-height:220px) {
+  .explorer aside {
+    display: none;
+  }
 }
-.explorer aside button {
-  padding-block: 7px;
+@media (pointer: coarse) {
+  .content :is(button, select, .tools a, .search, input:not([type='checkbox'], [type='range'])) {
+    min-height: 44px;
+  }
+  .content :is(button, .tools a, .tools select) {
+    min-width: 44px;
+  }
+  .content :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .content .search {
+    height: 44px;
+  }
+  .content .search input {
+    min-height: 0;
+    height: 100%;
+  }
+  .location .path {
+    height: 46px;
+    padding-block: 0;
+  }
+  .calculator > div {
+    height: auto;
+    grid-auto-rows: minmax(44px, 1fr);
+  }
+  .swatches button,
+  .color {
+    width: 44px;
+    height: 44px;
+  }
+  .details .file {
+    font-size: 14px;
+  }
+  .bigtext .cm-scroller {
+    font-size: 16px;
+  }
+  .bigtext .cm-panel :is(.cm-textfield, .cm-button, label) {
+    font-size: 16px !important;
+  }
+  .terminal input {
+    padding-block: 8px;
+  }
 }
-.appgrid button {
-  min-height: 86px;
+/* Safari 16.0 and 16.1 and Chrome 110 cannot mix colours. */
+@supports not (color: color-mix(in srgb, red, red)) {
+  .desktop.dark {
+    --tint: #7fb4f0;
+  }
+  .bar {
+    background: var(--glass);
+  }
+  .dock button.searchbox,
+  .appgrid button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  button.primary:hover:not(:disabled),
+  .tiles button.on:hover {
+    background: var(--accent);
+  }
+  .bigtext .cm-selectionBackground {
+    background: var(--select) !important;
+  }
 }

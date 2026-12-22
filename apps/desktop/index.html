@@ -2,14 +2,75 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#125ee8" />
-    <link rel="icon" href="/logo.svg" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>BrowserOS</title>
+    <meta name="description" content="Desktop im Browser mit Fenstern, Dateien und Apps" />
+    <meta name="theme-color" content="#125ee8" />
+    <!-- Taken over by the first requests of app.tsx, which would otherwise wait for the script. -->
+    <link rel="preload" href="/api/v1/state" as="fetch" crossorigin="anonymous" />
+    <link rel="preload" href="/api/v1/config" as="fetch" crossorigin="anonymous" />
+    <!-- No preload for the picture and the font: on a slow line they would hold up the scripts. -->
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      body {
+        margin: 0;
+        background: #143daf;
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 16px;
+        padding: 24px;
+        background: #143daf;
+        color: #fff;
+        font: 16px/1.5 system-ui;
+        text-align: center;
+        animation: late 0.3s 12s backwards;
+      }
+      #boot a {
+        color: inherit;
+      }
+      #first {
+        background: none;
+        font-family: system-ui;
+      }
+      #first .splash {
+        animation: late 0.2s 0.25s backwards;
+      }
+      @keyframes late {
+        from {
+          opacity: 0;
+          visibility: hidden;
+        }
+      }
+    </style>
   </head>
-  <body style="margin: 0; background: #143daf">
-    <div id="root"></div>
+  <body>
+    <div id="root">
+      <!-- The same as Splash in app.tsx, until the scripts are there. Not for a start that takes a moment only. -->
+      <main class="login" id="first">
+        <div class="splash">
+          <svg class="icon" aria-hidden="true" width="64" height="64" viewBox="0 0 64 64">
+            <rect x="3" y="3" width="27" height="27" rx="4" fill="#22adff" />
+            <rect x="33" y="3" width="27" height="27" rx="4" fill="#148efa" />
+            <rect x="3" y="33" width="27" height="27" rx="4" fill="#067fed" />
+            <rect x="33" y="33" width="27" height="27" rx="4" fill="#0560d9" />
+          </svg>
+          <p>Verbindung wird aufgebaut …</p>
+        </div>
+      </main>
+      <!-- Shows only if the script does not take over within 12 seconds. -->
+      <div id="boot">
+        <noscript>BrowserOS benötigt JavaScript.</noscript>
+        <span>BrowserOS konnte nicht geladen werden.</span>
+        <a href="/">Erneut versuchen</a>
+      </div>
+    </div>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

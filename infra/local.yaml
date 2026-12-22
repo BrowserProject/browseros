@@ -1,0 +1,25 @@
+# Added by "tools/setup.mjs … --local": the desktop has to trust the certificate authority of Caddy
+# to reach Keycloak at its public address.
+services:
+  authority:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    network_mode: none
+    command:
+      - sh
+      - -c
+      - until test -s "$$0"; do sleep 1; done; install -m 644 "$$0" /ca/root.crt
+      - /data/caddy/pki/authorities/local/root.crt
+    volumes:
+      - certs:/data:ro
+      - authority:/ca
+    depends_on: [proxy]
+  desktop:
+    environment:
+      NODE_EXTRA_CA_CERTS: /ca/root.crt
+    volumes:
+      - authority:/ca:ro
+    depends_on:
+      authority:
+        condition: service_completed_successfully
+volumes:
+  authority:

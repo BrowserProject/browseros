@@ -66,7 +66,9 @@ test('Desktop-Komponenten mit Test-DOM und echter Fastify-API', async (t) => {
     await server.close()
     await rm(data, { recursive: true, force: true })
   })
-  const { screen, fireEvent, within, waitFor, render } = await import('@testing-library/react')
+  const { screen, fireEvent, within, waitFor, render, configure } = await import('@testing-library/react')
+  // Apps are loaded when they are opened, here through the TypeScript loader.
+  configure({ asyncUtilTimeout: 15000 })
   const { createElement } = await import('react')
   const { Boot } = await import('../apps/desktop/app.tsx')
   const tree = render(createElement(Boot))
@@ -75,7 +77,7 @@ test('Desktop-Komponenten mit Test-DOM und echter Fastify-API', async (t) => {
   await click('Explorer')
   assert.ok(await screen.findByText('Geräte und Laufwerke'))
   await click('Neu')
-  await click('Neuer Ordner')
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Neuer Ordner' }))
   const modal = await screen.findByRole('dialog')
   fireEvent.change(within(modal).getByRole('textbox'), { target: { value: 'Projekte' } })
   await click('Erstellen')
@@ -100,7 +102,11 @@ test('Desktop-Komponenten mit Test-DOM und echter Fastify-API', async (t) => {
   fireEvent.click(within(dialog).getByText('Installieren'))
   assert.ok(await within(article).findByText('Öffnen'))
   fireEvent.click(within(article).getByText('Öffnen'))
-  const frame = (await screen.findAllByTitle('Notizen')).find((f) => f.tagName === 'IFRAME')!
+  const frame = await waitFor(() => {
+    const found = screen.getAllByTitle('Notizen').find((f) => f.tagName === 'IFRAME')
+    assert.ok(found)
+    return found
+  })
   assert.equal(frame.getAttribute('sandbox'), 'allow-scripts')
   await waitFor(() => assert.match(frame.getAttribute('src') || '', /^http:\/\/localhost:5174/))
   const state = (await server.app.inject({ url: '/api/v1/state', headers: { cookie } })).json()

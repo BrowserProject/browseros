@@ -1,85 +1,73 @@
 <!doctype html>
-<html lang="de" data-parent="DESKTOP_ORIGIN">
-  <meta charset="utf-8" />
-  <title>Browser Lite</title>
-  <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      background: #ecf0f6;
-      color: #172239;
-      font: 13px system-ui;
-    }
-    form,
-    nav {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 6px;
-    }
-    nav {
-      padding-bottom: 0;
-      overflow: auto;
-    }
-    button,
-    input {
-      font: inherit;
-      padding: 6px 11px;
-      border: 0;
-      border-radius: 6px;
-      background: white;
-      color: inherit;
-      min-width: 0;
-    }
-    button {
-      cursor: pointer;
-    }
-    button:hover {
-      background: #d3e6fc;
-    }
-    nav button {
-      max-width: 190px;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      background: none;
-    }
-    nav button.active {
-      background: white;
-    }
-    form input {
-      flex: 1;
-      border-radius: 20px;
-    }
-    main {
-      flex: 1;
-      position: relative;
-      overflow: hidden;
-      background: white;
-    }
-    main > div {
-      position: absolute;
-      inset: 0;
-    }
-    p {
-      margin: 24px;
-    }
-  </style>
-  <nav></nav>
-  <form>
-    <button type="button" title="Zurück" id="back">←</button
-    ><button type="button" title="Vor" id="forward">→</button
-    ><button id="reload" type="button" title="Neu laden">↻</button
-    ><input name="address" placeholder="Adresse eingeben" list="bookmarks" autocomplete="off" /><datalist
-      id="bookmarks"
-    ></datalist
-    ><button title="Lesezeichen" id="star" type="button">☆</button>
-  </form>
-  <main><p>WebKit wird geladen …</p></main>
-  <script type="module" src="/adapter.js"></script>
+<html lang="de" data-parent="DESKTOP_ORIGIN" data-engine="ENGINE/">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Browser Lite</title>
+    <!-- Not engine.wasm: Chromium keeps no compiled code of a preloaded answer -->
+    <link rel="preload" href="ENGINE/engine.data" as="fetch" crossorigin />
+    <link rel="preload" href="ENGINE/engine.js" as="script" />
+    <!-- modules -->
+    <link rel="stylesheet" href="APP/style.css" />
+    <script src="APP/check.js"></script>
+    <script type="module" src="APP/main.js"></script>
+  </head>
+  <body>
+    <header id="chrome">
+      <nav aria-label="Tabs">
+        <div id="tabs" role="tablist"></div>
+        <button type="button" id="add" title="Neuer Tab" data-icon="plus"></button>
+      </nav>
+      <div id="toolbar">
+        <button type="button" id="back" title="Zurück" data-icon="back" disabled></button>
+        <button type="button" id="forward" title="Vor" data-icon="forward" disabled></button>
+        <button type="button" id="reload" title="Neu laden" data-icon="reload"></button>
+        <form>
+          <button type="button" id="site" title="Informationen zur Website" data-icon="search"></button>
+          <input
+            id="address"
+            type="text"
+            inputmode="url"
+            enterkeyhint="go"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="Suchen oder Adresse eingeben"
+            aria-label="Adresse oder Suchbegriff"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="suggestions"
+          />
+          <button type="button" id="popups" title="Pop-up blockiert" data-icon="popup" hidden></button>
+          <button type="button" id="star" title="Lesezeichen setzen" data-icon="star" disabled></button>
+        </form>
+        <button type="button" id="files" title="Downloads" data-icon="download" hidden></button>
+        <button type="button" id="count" title="Alle Tabs"><span>1</span></button>
+        <button type="button" id="menu" title="Menü" aria-haspopup="menu" data-icon="menu"></button>
+      </div>
+      <div id="progress" hidden></div>
+      <div id="suggestions" role="listbox" aria-label="Vorschläge" hidden></div>
+    </header>
+    <main id="pages">
+      <section id="start" aria-label="Neuer Tab">
+        <h1>Browser Lite</h1>
+        <div id="tiles"></div>
+        <p id="hint" hidden>
+          Seiten, die du mit dem Stern merkst, und zuletzt besuchte Websites stehen hier.
+        </p>
+      </section>
+      <div id="message" role="alert" hidden></div>
+      <form id="find" hidden>
+        <input type="text" placeholder="Auf der Seite suchen" aria-label="Auf der Seite suchen" />
+        <span></span>
+        <button type="button" id="previous" title="Vorheriger Treffer" data-icon="up"></button>
+        <button type="submit" title="Nächster Treffer" data-icon="down"></button>
+        <button type="button" id="endfind" title="Suche schließen" data-icon="close"></button>
+      </form>
+      <div id="panel" role="dialog" hidden></div>
+      <div id="boot" role="status" hidden><span></span><progress max="1"></progress></div>
+      <div id="toast" role="status" hidden></div>
+    </main>
+  </body>
 </html>

@@ -1,10 +1,24 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
-const [mode, domain, flag] = process.argv.slice(2),
+const [mode, name = '', flag] = process.argv.slice(2),
+  domain = name.toLowerCase(),
   local = flag === '--local'
-if (!['self', 'hosted'].includes(mode) || !domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain))
-  throw Error('node tools/setup.mjs self|hosted example.org [--local]')
-if (existsSync('.env') || existsSync('infra/generated')) throw Error('Konfiguration existiert bereits')
+function fail(message) {
+  console.error(message)
+  process.exit(1)
+}
+if (!['self', 'hosted'].includes(mode) || !domain || (flag && !local))
+  fail('Aufruf: node tools/setup.mjs self|hosted example.org [--local]')
+if (!/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(domain))
+  fail('Nur die Domain angeben, ohne https:// und ohne Pfad: „' + name + '“')
+for (const file of ['compose.yaml', '.env', 'infra/generated'])
+  if (existsSync(file) !== (file === 'compose.yaml'))
+    fail(
+      file === 'compose.yaml'
+        ? 'Bitte im Verzeichnis mit compose.yaml ausführen.'
+        : file +
+            ' gibt es schon. Das Setup ändert keine bestehende Installation, sonst passen die Zugangsdaten nicht mehr zu den Daten.',
+    )
 const secret = () => randomBytes(32).toString('hex')
 const key = secret(),
   s3 = secret()
@@ -22,7 +36,15 @@ const env = {
   SERVICES: '[]',
   TS_AUTHKEY: '',
   ENGINE: 'off',
-  ...(local ? { HTTP_BIND: '127.0.0.1:18080', HTTPS_BIND: '127.0.0.1:18443', TLS: 'tls internal' } : {}),
+  // Reachable from this machine only, with certificates of Caddy's own authority.
+  ...(local
+    ? {
+        COMPOSE_FILE: 'compose.yaml:infra/local.yaml',
+        HTTP_BIND: '127.0.0.1:18080',
+        HTTPS_BIND: '127.0.0.1:18443',
+        TLS: 'tls internal',
+      }
+    : {}),
 }
 writeFileSync(
   '.env',
@@ -39,6 +61,7 @@ write('realm', {
   registrationAllowed: mode === 'hosted',
   bruteForceProtected: true,
   resetPasswordAllowed: false,
+  passwordPolicy: 'length(10) and notUsername',
   requiredActions: [
     {
       alias: 'CONFIGURE_TOTP',

@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import { ensure } from './db.ts'
+import { measure } from './accounts.ts'
 import {
   type Account,
   type Result,
   type Release,
   systemFolders,
   builtins,
+  maxDepth,
   type Item,
 } from '../../packages/contracts/index.ts'
-import { used, validName, createItem, lineage, unique, uuid, ext } from '../../packages/files/index.ts'
+import { validName, createItem, lineage, inherit, free, uuid, ext } from '../../packages/files/index.ts'
 const key = z
   .string()
   .min(1)
@@ -40,8 +42,8 @@ const settings = z
       }),
     pins: ids,
     shortcuts: ids,
-    defaults: z.record(key, key),
-    positions: z.record(key, z.tuple([z.number(), z.number()])),
+    defaults: z.record(key, key).refine((r) => Object.keys(r).length <= 500),
+    positions: z.record(key, z.tuple([z.number(), z.number()])).refine((r) => Object.keys(r).length <= 5000),
     recent: ids,
     bookmarks: z.array(z.url({ protocol: /^https?$/ })).max(200),
     mute: bool,
@@ -84,7 +86,9 @@ const action = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('file'),
-    id: key,
+    id: key.optional(),
+    // delete, restore, purge, move and copy take many at once
+    ids: ids.min(1).optional(),
     op: z.enum(['rename', 'move', 'copy', 'delete', 'restore', 'purge', 'favorite', 'version']),
     name: name.optional(),
     parent: key.optional(),
@@ -100,123 +104,215 @@ const action = z.discriminatedUnion('type', [
     value: z.string().max(256000).nullable(),
   }),
 ])
-export type RecordData = Account & { ops: Record<string, Result> }
+const maxFiles = 5000,
+  maxStorage = 5_000_000,
+  // Part of the record that every change writes
+  maxSettings = 400_000
+const many = ['move', 'copy', 'delete', 'restore', 'purge']
+const occupied = (i: Item) => i.history.reduce((n, v) => n + v.size, i.size),
+  stored = (a: Account) =>
+    Object.entries(a.storage).reduce((n, [app, data]) => n + app.length + 4 + measure(data).bytes, 1)
+/** The next state of an account. Leaves `old` alone and shares with it everything that stays the same. */
 export function apply(
-  a: RecordData,
-  operation: string,
+  old: Account,
   input: unknown,
   quota: number,
   releases: Release[],
   blob?: { hash: string; size: number },
-): Result {
-  if (Object.hasOwn(a.ops, operation)) return a.ops[operation]
-  const cmd = action.parse(input)
-  const items = a.items
-  const find = (id: string) => items.find((i) => i.id === id)
+): { account: Account; result: Result } {
+  const cmd = action.parse(input),
+    a = { ...old, rev: old.rev + 1 },
+    result: Result = {}
+  // In the order of the list; replacing an entry keeps its place.
+  const files = new Map<string, Item>()
+  if (['create', 'write', 'file'].includes(cmd.type)) for (const i of old.items) files.set(i.id, i)
+  let touched = false,
+    bytes = 0
+  function put(next: Item) {
+    const before = files.get(next.id)
+    bytes += occupied(next) - (before ? occupied(before) : 0)
+    touched = true
+    files.set(next.id, next)
+    return next
+  }
+  function drop(i: Item) {
+    bytes -= occupied(i)
+    touched = true
+    files.delete(i.id)
+  }
+  const chain = (id: string) => lineage([], id, files)
   function parent(id: string) {
-    ensure(
-      id === 'home' || (find(id)?.folder && !lineage(items, id).some((i) => i.trash)),
-      'Ordner fehlt',
-      409,
-    )
+    ensure(id === 'home' || (files.get(id)?.folder && !chain(id).some((i) => i.trash)), 'Ordner fehlt', 409)
     return id
   }
-  function children(id: string) {
-    return items.filter((i) => lineage(items, i.id).some((p) => p.id === id))
+  /** Refuses folders below `limit`, unless they were that deep `before`. */
+  const deep = (level: number, before = 0) =>
+    ensure(
+      level <= Math.max(maxDepth, before),
+      'Ordner lassen sich höchstens ' + maxDepth + ' Ebenen tief verschachteln.',
+      400,
+    )
+  const depth = () => inherit(files, 0, (_, above) => above + 1)
+  let groups: Map<string, Item[]> | undefined
+  /** What lay in this folder when somebody asked first. */
+  function inside(id: string) {
+    if (!groups) {
+      groups = new Map()
+      for (const i of files.values()) {
+        const group = groups.get(i.parent)
+        if (group) group.push(i)
+        else groups.set(i.parent, [i])
+      }
+    }
+    return groups.get(id) || []
   }
-  function save(i: Item, content: { hash: string; size: number }) {
-    const { size, hash, rev, time } = i
-    if (hash) i.history = [{ size, hash, rev, time }, ...i.history].slice(0, 10)
-    Object.assign(i, content, { rev: rev + 1, time: Date.now() })
+  const folders = new Map<string, { taken: Set<string>; numbers: Map<string, number> }>()
+  /** A name nobody else has in this folder. `except` is the entry itself if it is there already. */
+  function unique(id: string, name: string, except?: string) {
+    let folder = folders.get(id)
+    if (!folder) {
+      const taken = new Set<string>()
+      for (const i of inside(id)) if (!i.trash && i.id !== except) taken.add(i.name.toLowerCase())
+      folders.set(id, (folder = { taken, numbers: new Map() }))
+    }
+    const found = free(folder.taken, name, undefined, folder.numbers)
+    folder.taken.add(found.toLowerCase())
+    return found
   }
-  const result: Result = {}
+  /** The items with everything below them. */
+  function tree(roots: Item[]) {
+    const found = new Set(roots)
+    for (const i of found) for (const child of inside(i.id)) found.add(child)
+    return found
+  }
+  function save(i: Item, { size, hash }: { hash?: string; size: number }) {
+    const history = i.hash
+      ? [{ size: i.size, hash: i.hash, rev: i.rev, time: i.time }, ...i.history].slice(0, 10)
+      : i.history
+    return put({ ...i, size, hash, history, rev: i.rev + 1, time: Date.now() })
+  }
   switch (cmd.type) {
-    case 'settings':
-      Object.assign(a.settings, cmd.patch)
+    case 'settings': {
+      a.settings = { ...old.settings, ...cmd.patch }
+      const size = measure(a.settings).chars
+      ensure(size <= maxSettings || size <= measure(old.settings).chars, 'Zu viele Einstellungen', 413)
       break
+    }
     case 'create': {
-      const i = createItem(parent(cmd.parent), unique(items, cmd.parent, cmd.name), cmd.folder)
-      items.push(i)
-      result.id = i.id
+      const id = parent(cmd.parent)
+      if (cmd.folder) deep(chain(id).length + 1)
+      result.id = put(createItem(id, unique(id, cmd.name), cmd.folder)).id
       break
     }
     case 'write': {
       ensure(blob, 'Inhalte fehlen', 400)
-      let i = cmd.id ? find(cmd.id) : undefined
+      let i = cmd.id ? files.get(cmd.id) : undefined
       ensure(!i?.folder)
-      if (cmd.id && (!i || i.rev !== cmd.rev || lineage(items, cmd.id).some((p) => p.trash))) {
+      if (cmd.id && (!i || i.rev !== cmd.rev || chain(cmd.id).some((p) => p.trash))) {
         const old = i?.name || cmd.name || 'Dokument.txt',
           suffix = ext(old)
         const label =
           old.slice(0, old.length - suffix.length).slice(0, 120) + ' (Konfliktkopie)' + suffix.slice(0, 20)
-        i = createItem('documents', unique(items, 'documents', label), false)
-        items.push(i)
+        i = createItem('documents', unique('documents', label), false)
         result.conflict = true
       }
       if (!i) {
         ensure(cmd.name && cmd.parent, 'Name und Ordner fehlen', 400)
-        i = createItem(parent(cmd.parent), unique(items, cmd.parent, cmd.name), false)
-        items.push(i)
+        const id = parent(cmd.parent)
+        i = createItem(id, unique(id, cmd.name), false)
       }
-      save(i, blob)
+      i = save(i, blob)
       result.id = i.id
       result.rev = i.rev
       break
     }
     case 'file': {
-      const i = find(cmd.id)
-      ensure(i, 'Datei fehlt', 404)
-      if (cmd.op === 'favorite') {
-        i.favorite = !i.favorite
-        break
-      }
-      ensure(!systemFolders.includes(i.id))
+      const keys = [...new Set(cmd.ids || (cmd.id ? [cmd.id] : []))]
+      ensure(keys.length && (!cmd.ids || (!cmd.id && many.includes(cmd.op))), 'Ungültige Eingabe', 400)
+      const list = keys.map((id) => {
+        const i = files.get(id)
+        ensure(i, 'Datei fehlt', 404)
+        ensure(cmd.op === 'favorite' || !systemFolders.includes(id))
+        return i
+      })
+      const [i] = list
+      if (cmd.ids) result.done = list.length
       switch (cmd.op) {
+        case 'favorite':
+          put({ ...i, favorite: !i.favorite })
+          break
         case 'rename':
           ensure(cmd.name)
-          i.name = unique(items, i.parent, cmd.name, i.id)
+          put({ ...i, name: unique(i.parent, cmd.name, i.id) })
           break
         case 'move':
         case 'copy': {
-          ensure(cmd.parent && !lineage(items, cmd.parent).includes(i), 'Ziel ungültig', 400)
-          const dest = parent(cmd.parent)
+          const path = new Set(cmd.parent ? chain(cmd.parent) : [])
+          ensure(cmd.parent && !list.some((i) => path.has(i)), 'Ziel ungültig', 400)
+          const dest = parent(cmd.parent),
+            level = depth(),
+            // How far folders reach below each of them
+            reach = new Map<string, number>()
+          for (const i of [...files.values()]
+            .filter((i) => i.folder)
+            .sort((a, b) => level(b.id) - level(a.id)))
+            reach.set(i.parent, Math.max(reach.get(i.parent) || 0, (reach.get(i.id) || 0) + 1))
+          for (const i of list)
+            if (i.folder) deep(level(dest) + 1 + (reach.get(i.id) || 0), level(i.id) + (reach.get(i.id) || 0))
           if (cmd.op === 'move') {
-            i.name = unique(items, dest, i.name, i.id)
-            i.parent = dest
-          } else {
-            const tree = children(i.id),
-              map = new Map(tree.map((t) => [t.id, uuid()]))
-            for (const t of tree)
-              items.push({
+            for (const i of list) {
+              // Already there: its own name must not count as taken.
+              if (i.parent === dest && !i.trash) continue
+              put({ ...i, name: unique(dest, i.name, i.id), parent: dest })
+            }
+            break
+          }
+          let count = files.size
+          const trees = list.map((root) => {
+            const all = tree([root])
+            ensure((count += all.size) <= maxFiles, 'Speicherlimit erreicht', 413)
+            return { root, all }
+          })
+          for (const { root, all } of trees) {
+            const map = new Map([...all].map((t) => [t.id, uuid()]))
+            for (const t of all)
+              put({
                 ...t,
                 id: map.get(t.id)!,
-                parent: t === i ? dest : map.get(t.parent)!,
-                name: t === i ? unique(items, dest, i.name) : t.name,
+                parent: t === root ? dest : map.get(t.parent)!,
+                name: t === root ? unique(dest, t.name) : t.name,
                 history: [],
                 favorite: false,
               })
-            result.id = map.get(i.id)
+            if (!cmd.ids) result.id = map.get(root.id)
           }
           break
         }
         case 'delete':
-          i.trash = true
+          for (const i of list) put({ ...i, trash: true })
           break
-        case 'purge': {
-          ensure(i.trash)
-          const set = new Set(children(i.id))
-          a.items = items.filter((i) => !set.has(i))
+        case 'purge':
+          ensure(list.every((i) => i.trash))
+          for (const i of tree(list)) drop(i)
           break
-        }
         case 'restore':
-          i.trash = false
-          if (lineage(items, i.parent).some((p) => p.trash)) i.parent = 'documents'
-          i.name = unique(items, i.parent, i.name, i.id)
+          // Places first, from the top down: a folder among them is a valid place again.
+          for (const i of list) files.set(i.id, { ...i, trash: false })
+          const level = depth(),
+            lost = inherit(files, false, (i, above) => above || !!i.trash)
+          for (const i of list.toSorted((a, b) => level(a.id) - level(b.id)))
+            files.set(i.id, { ...i, trash: false, parent: lost(i.parent) ? 'documents' : i.parent })
+          // Then names, among those that were there before.
+          for (const { id } of list) files.set(id, { ...files.get(id)!, trash: true })
+          for (const { id } of list) {
+            const i = files.get(id)!
+            put({ ...i, trash: false, name: unique(i.parent, i.name, id) })
+          }
           break
         case 'version': {
           const v = i.history.find((v) => v.rev === cmd.version)
           ensure(v)
-          save(i, { size: v.size, hash: v.hash })
+          save(i, v)
           break
         }
       }
@@ -228,21 +324,28 @@ export function apply(
           ? cmd.hash === 'system'
           : releases.some((r) => r.manifest.id === cmd.id && r.hash === cmd.hash && r.status === 'approved'),
       )
-      a.installed[cmd.id] = cmd.hash
+      a.installed = { ...old.installed, [cmd.id]: cmd.hash }
       break
     }
     case 'remove': {
-      delete a.installed[cmd.id]
-      if (cmd.clear) delete a.storage[cmd.id]
-      a.settings.pins = a.settings.pins.filter((k) => k !== cmd.id)
-      a.settings.shortcuts = a.settings.shortcuts.filter((k) => k !== cmd.id)
-      for (const [k, v] of Object.entries(a.settings.defaults))
-        if (v === cmd.id) delete a.settings.defaults[k]
+      const { [cmd.id]: _, ...installed } = old.installed,
+        { pins, shortcuts, defaults } = old.settings
+      a.installed = installed
+      if (cmd.clear) {
+        const { [cmd.id]: _, ...storage } = old.storage
+        a.storage = storage
+      }
+      a.settings = {
+        ...old.settings,
+        pins: pins.filter((k) => k !== cmd.id),
+        shortcuts: shortcuts.filter((k) => k !== cmd.id),
+        defaults: Object.fromEntries(Object.entries(defaults).filter(([, v]) => v !== cmd.id)),
+      }
       break
     }
     case 'storage': {
       ensure(
-        a.installed[cmd.app] === cmd.hash &&
+        old.installed[cmd.app] === cmd.hash &&
           releases.some(
             (r) =>
               r.status === 'approved' &&
@@ -250,17 +353,27 @@ export function apply(
               r.manifest.permissions.includes('storage.private'),
           ),
       )
-      const data = (a.storage[cmd.app] ??= {})
-      if (cmd.value === null) delete data[cmd.key]
-      else data[cmd.key] = cmd.value
-      ensure(JSON.stringify(data).length < 1_000_000, 'App-Speicher voll', 413)
+      const { [cmd.key]: _, ...data } = old.storage[cmd.app] || {}
+      if (cmd.value !== null) data[cmd.key] = cmd.value
+      a.storage = { ...old.storage, [cmd.app]: data }
+      ensure(
+        cmd.value === null || (measure(data).chars < 1_000_000 && stored(a) < maxStorage),
+        'App-Speicher voll',
+        413,
+      )
       break
     }
   }
-  ensure(a.items.length <= 5000 && used(a) <= quota, 'Speicherlimit erreicht', 413)
-  a.rev++
-  a.ops[operation] = result
-  const entries = Object.keys(a.ops)
-  if (entries.length > 512) delete a.ops[entries[0]]
-  return result
+  if (touched) a.items = [...files.values()]
+  if (a.storage !== old.storage) bytes += stored(a) - stored(old)
+  // Whoever is over the limit must still be able to delete and to change settings.
+  if (bytes > 0 || a.items.length > old.items.length) {
+    const all = old.items.reduce((n, i) => n + occupied(i), stored(old)) + bytes
+    ensure(
+      (a.items.length <= maxFiles || a.items.length <= old.items.length) && (all <= quota || bytes <= 0),
+      'Speicherlimit erreicht',
+      413,
+    )
+  }
+  return { account: a, result }
 }

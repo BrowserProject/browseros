@@ -1,11 +1,17 @@
 <!doctype html>
 <html lang="de">
   <meta charset="UTF-8" /><link rel="stylesheet" href="style.css" /><title>Notizen</title>
+  <h1>Notizen</h1>
   <nav>
     <button id="open">Öffnen</button><button id="save">Speichern</button
     ><button id="saveAs">Speichern unter …</button>
   </nav>
-  <textarea placeholder="Neue Notiz …" aria-label="Notiz"></textarea>
+  <main><textarea placeholder="Neue Notiz …" aria-label="Notiz"></textarea></main>
   <footer>Bereit</footer>
+  <dialog aria-labelledby="unsaved">
+    <p id="unsaved">Deine Notiz ist noch nicht gespeichert.</p>
+    <button value="save">Zuerst speichern</button><button value="discard">Verwerfen</button
+    ><button value="">Abbrechen</button>
+  </dialog>
   <script type="module" src="main.js"></script>
 </html>

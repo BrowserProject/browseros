@@ -14,7 +14,7 @@ Das Werkzeug ergänzt das [SDK](../packages/sdk/index.js) unter `sdk.js`, sofern
 
 Im Store als registrierter Benutzer „Einreichen“ öffnen und die Beschreibung, Änderungen und den Verweis auf prüfbare Quellen hinterlegen. Ein anderes Konto mit Prüferrolle bewertet die konkrete Fassung unter „Prüfung“. Der Store liefert beim nächsten Abruf die freigegebene Version. Die lokal mitgelieferte Referenz-App wird als vertrauenswürdiger Bestandteil des Desktop-Builds einmalig veröffentlicht.
 
-**Implementierungsstand.** Der folgende Entwurf beschreibt den Zielvertrag. Bereits verfügbar sind Fensteraufrufe, Dateihandles, privater Schlüsselwertspeicher, Mitteilungen, Zugriff auf einen benannten Dienst und die Ereignisse `file`, `activate`, `theme` und `visibility`. Das SDK überträgt Dateien als einzelne Nachrichten bis zum Dateilimit. Ein isolierter Entwickler-Testhost mit simulierten APIs, umfassende Migrations- und Wiederherstellungsereignisse, vollständige Fehlercodes und eine separate Malware-Analyse bleiben offene Arbeit. Siehe [Betriebsgrenzen](betrieb.md#grenzen-dieser-version).
+**Implementierungsstand.** Der folgende Entwurf beschreibt den Zielvertrag. Bereits verfügbar sind Fensteraufrufe, Entwürfe, Dateihandles, privater Schlüsselwertspeicher, Mitteilungen, Zugriff auf einen benannten Dienst und die Ereignisse `file`, `activate`, `theme` und `visibility`. Das SDK überträgt Dateien als einzelne Nachrichten bis zum Dateilimit. Ein isolierter Entwickler-Testhost mit simulierten APIs, Ereignisse für Migrationen, vollständige Fehlercodes und eine separate Malware-Analyse bleiben offene Arbeit. Auf Geräten mit Maus gibt der Desktop dem Frame die Tastatur, sobald sein Fenster nach vorn kommt; welches Feld sie bekommt, entscheidet die App bei `activate`. Safari lässt ein Feld erst bei einem Tastendruck den Fokus nehmen, dort kommt `activate` deshalb mit dem ersten Buchstaben noch einmal. Siehe [Betriebsgrenzen](betrieb.md#grenzen-dieser-version).
 
 ## 1. Paket und Kompatibilität
 
@@ -96,6 +96,7 @@ Beim ersten Schreiben bestätigt der Nutzer das Schreibrecht. Die produktive App
 | SDK-Bereich | Manifestrecht | Begrenzung |
 | --- | --- | --- |
 | `os.window`, `os.events` | Grundfunktionen | Eigener Titel, Schließen anfragen, ungespeicherten Zustand melden, Ereignisse empfangen |
+| `os.draft` | Grundfunktion | Nicht gespeicherte Arbeit eines Fensters, nur in diesem Browser. Höchstens 4 Millionen Zeichen, siehe unten |
 | `os.storage` | `storage.private` | Begrenzte, synchronisierte Schlüsselwerte pro Konto und App. Kein Zugriff auf fremde App-Daten |
 | `os.files.open`, `readText`, `read` | `files.open` | Nur das im Systemdialog oder Explorer ausgewählte Dokument |
 | `os.files.saveAs`, `writeText`, `write` | `files.save` | Explizite Zielauswahl oder bestätigtes Schreibrecht auf ein Handle. Bestehende Inhalte nur mit Revision überschreiben |
@@ -103,6 +104,23 @@ Beim ersten Schreiben bestätigt der Nutzer das Schreibrecht. Die produktive App
 | `os.clipboard.writeText` | `clipboard.writeText` | Bestätigte Nutzeraktion, abhängig von der Browserfreigabe. Kein stilles Lesen |
 
 Eine Manifestangabe allein erteilt kein Recht. Der Dialog benennt App, Herausgeber, Aktion und Ressource. Dateihandles gelten für eine Instanz und werden bei deren Ende ungültig. Allgemeine Einwilligungen lassen sich in den Einstellungen widerrufen. Ein serverseitiger Zugriff muss der Instanz und dem bewilligten Umfang entsprechen. Neue Rechte nach Updates erfordern neue Zustimmung. Verweigerung führt zu einem behandelbaren Fehler. Große Dateien werden in begrenzten Abschnitten mit Abbruchmöglichkeit übertragen.
+
+**Entwürfe.** Ein Neuladen, ein Absturz oder ein vom Gerät verworfener Tab beendet die App ohne Vorwarnung. Mit `os.draft` übergibt sie dem Desktop, was sie zum Weiterarbeiten braucht, und bekommt es zurück, sobald ihr Fenster wieder da ist.
+
+```ts
+editor.oninput = () => os.draft.keep(() => JSON.stringify({ text: editor.value, file, revision }))
+
+const draft = await os.draft.get()
+if (draft) ({ text: editor.value, file, revision } = JSON.parse(draft))
+```
+
+- `keep` nach jeder Änderung aufrufen. Das SDK ruft die übergebene Funktion höchstens einmal pro Sekunde auf, und wenn die Seite in den Hintergrund geht. Die letzte Sekunde vor einem Absturz kann also fehlen.
+- `keep` meldet das Fenster als ungespeichert. `os.window.setDirty(false)` nach dem Speichern löscht den Entwurf, ebenso das Schließen des Fensters, die Deinstallation und die Abmeldung. Nach 30 Tagen verfällt er.
+- `get` liefert den Entwurf aus der Zeit vor dem Neustart oder `null`. Ein Entwurf gehört zu Konto, App und Fenster. Andere Fenster, Apps und Konten sehen ihn nicht. Er verlässt den Browser nicht.
+- Dateihandles, die beim Sichern gültig waren, lassen sich nach der Wiederherstellung weiter lesen, solange dieselbe Version der App installiert ist. Vor dem ersten Schreiben fragt der Desktop erneut. Weicht die Revision von `readText` von der gemerkten ab, gibt es inzwischen eine neuere Fassung.
+- Ein zu großer Entwurf wird nicht übernommen, der vorige bleibt erhalten. Nach einem Wechsel der App-Version kommt der Entwurf zurück, seine Dateihandles nicht.
+
+Ein wiederhergestelltes Fenster ohne Entwurf erhält seine Datei erst nach einer neuen Freigabe. Der Desktop fragt danach, sobald das Fenster im Vordergrund ist.
 
 Mit `services.request` kann eine vom Betreiber zugelassene App nach Einzelbestätigung den Inhalt eines benannten Dienstes per GET lesen. Das Ziel samt Pfad ist fest konfiguriert. Eine Antwort ist auf 1 MiB begrenzt. Das aktuelle Schema lehnt allgemeine Netzwerk- und Administratorrechte ab. [Netzwerkkonzept im Umsetzungsplan](plan.md#5-browser-lite-und-private-dienste).
 

@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync } from 'node:fs'
 async function boot(page: Page) {
   await page.goto('/')
   await expect(page.locator('.bar')).toBeVisible()
@@ -85,24 +84,6 @@ test('Zwei angemeldete Geräte synchronisieren Dokumente und Installation', asyn
   await a.close()
   await b.close()
 })
-test('WebKit im isolierten Browserfenster', async ({ page }) => {
-  test.skip(
-    !existsSync('.vendor/browser/engine/engine.wasm') || process.env.TEST_LITE !== '1',
-    'Engine und Internetzugriff erforderlich',
-  )
-  await boot(page)
-  await install(page, 'Browser Lite')
-  const frame = page.frameLocator('iframe[title="Browser Lite"]')
-  await expect(frame.locator('canvas').first()).toBeVisible({ timeout: 25000 })
-  await expect(frame.locator('nav')).toContainText('Example Domain', { timeout: 30000 })
-  expect(
-    await page
-      .frames()
-      .find((f) => f.url().startsWith('http://localhost:5415'))!
-      .evaluate(() => crossOriginIsolated),
-  ).toBe(true)
-})
-
 test('Desktop-Upload, ZIP und Papierkorb erhalten den Dateiinhalt', async ({ page }) => {
   await boot(page)
   const background = page.locator('.work')

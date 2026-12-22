@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import {
   Settings,
   Recycle,
@@ -24,7 +24,11 @@ const paths: Record<string, typeof Image> = {
   downloads: ArrowDown,
   documents: FileText,
 }
-export function Icon({ id, size = 28, src }: { id: string; size?: number; src?: string }) {
+const yellow = [
+  ['#ffdb63', '#ffb414', '#e6900a'],
+  ['#ffed8c', '#ffce43', '#ffac16'],
+]
+export const Icon = memo(function Icon({ id, size = 28, src }: { id: string; size?: number; src?: string }) {
   const gid = useId().replaceAll(':', '')
   if (src) return <img src={src} width={size} height={size} className="icon" alt="" />
   const gradient = (n: number) => 'url(#' + gid + n + ')'
@@ -46,7 +50,17 @@ export function Icon({ id, size = 28, src }: { id: string; size?: number; src?: 
   const gl = (G: typeof Image, color: string, s = 36) => (
     <G x={32 - s / 2} y={32 - s / 2} width={s} height={s} color={color} strokeWidth={2.3} />
   )
-  if (['explorer', 'folder', 'documents', 'music', 'pictures', 'videos', 'downloads', 'desktop'].includes(id))
+  const folder = [
+    'explorer',
+    'folder',
+    'documents',
+    'music',
+    'pictures',
+    'videos',
+    'downloads',
+    'desktop',
+  ].includes(id)
+  if (folder)
     art = (
       <>
         <path fill={b} d="M3 15Q3 9 9 9H23Q26 9 29 12L34 16H56Q61 16 61 22V49Q61 54 56 54H9Q3 54 3 49Z" />
@@ -181,6 +195,8 @@ export function Icon({ id, size = 28, src }: { id: string; size?: number; src?: 
           height="56"
           rx={id === 'browser' ? 28 : 12}
           fill={id === 'terminal' ? '#192331' : a}
+          stroke={id === 'terminal' ? '#66758c' : undefined}
+          strokeWidth="2"
         />
         {gl(G, 'white', 39)}
       </>
@@ -189,7 +205,7 @@ export function Icon({ id, size = 28, src }: { id: string; size?: number; src?: 
   return (
     <svg className="icon" aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
       <defs>
-        {[tint, ['#ffdb63', '#ffb414', '#e6900a'], ['#ffed8c', '#ffce43', '#ffac16']].map((colors, i) => (
+        {[tint, ...(folder ? yellow : [])].map((colors, i) => (
           <linearGradient id={gid + i} key={i} x2=".35" y2="1">
             {colors.map((v, n) => (
               <stop key={n} offset={n / 2} stopColor={v} />
@@ -200,4 +216,4 @@ export function Icon({ id, size = 28, src }: { id: string; size?: number; src?: 
       {art}
     </svg>
   )
-}
+})

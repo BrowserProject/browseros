@@ -15,12 +15,13 @@ npm ci
 npm run dev
 ```
 
-[Desktop öffnen](http://localhost:5173). Der Startbefehl baut die Anwendung und startet den Server ohne Hot Reload. Änderungen am Frontend mit `npm run build` neu bauen und die Seite aktualisieren. Änderungen am Server erfordern einen Neustart.
+[Desktop öffnen](http://localhost:5173). Der Startbefehl baut und komprimiert die Anwendung und startet den Server ohne Hot Reload. Änderungen am Frontend mit `npm run build` neu bauen und die Seite aktualisieren. Änderungen am Server erfordern einen Neustart.
 
 - Die erste lokale Sitzung öffnet den Gastdesktop. Über Start → Ein- oder abmelden → Anmelden oder Konto erstellen gelangt man zur Registrierung. Das Verlassen eines Gastkontos löscht dessen Kontodaten.
 - Für eine dauerhafte Sitzung mit zwei Geräten ein Konto anlegen und dasselbe Konto in einem zweiten Browserprofil anmelden. Lokale Daten bleiben in `.data/`. Der Entwicklungsmodus nutzt SQLite, Dateispeicher und lokale Passwörter. Er ist für den eigenen Rechner vorgesehen.
 - Browser Lite benötigt die separat geladene Engine. [Einrichtung und Abhängigkeiten](docs/betrieb.md#browser-lite).
 - Der Explorer öffnet Dokumente per Doppelklick. „Öffnen mit“ und frühere Versionen sind im Kontextmenü verfügbar. Die Tastenkürzel Strg + Leertaste, Alt + Q und Alt + D öffnen Suche, Fensterübersicht und Desktop, soweit der Hostbrowser sie durchreicht.
+- Auf Telefonen und Tablets schließt die Zurück-Geste Menü, Dialog oder Leiste, geht dann in der vorderen App zurück und minimiert ihr Fenster. Auf dem leeren Desktop verlässt sie BrowserOS erst beim zweiten Mal.
 - Bei Problemen mit der Fensterwiederherstellung startet [der abgesicherte Desktop](http://localhost:5173/#safe) ohne vorherige Fenster.
 
 ## Betriebsarten
@@ -59,9 +60,9 @@ npm test
 npm run build
 npx playwright install chromium
 npm run e2e
-(cd services/gateway && go test ./... && go build -o /tmp/browseros-gateway .)
+(cd services/gateway && go vet ./... && go test ./...)
 ```
 
-Mit `TEST_LITE=1 npm run e2e` wird bei installierter Engine auch eine echte externe Seite geladen. Über `CHROMIUM_PATH` lässt sich ein vorhandenes Chromium auswählen. Die Playwright-Tests starten einen isolierten Entwicklungsserver auf Ports 5413 bis 5416. Für die optionalen PostgreSQL- und S3-Integrationstests ausschließlich leere Testressourcen über `TEST_DATABASE_URL`, `TEST_BUCKET`, `TEST_S3_ENDPOINT` und AWS-Zugangsdaten konfigurieren.
+`npx playwright test --browser=firefox` prüft die Oberfläche in Firefox (vorher `npx playwright install firefox`), `npx playwright test --browser=webkit` in WebKit. Mit `TEST_LITE=1 npm run e2e` wird bei installierter Engine auch eine echte externe Seite geladen. Über `CHROMIUM_PATH` lässt sich ein vorhandenes Chromium auswählen. Die Playwright-Tests starten einen isolierten Entwicklungsserver auf Ports 5413 bis 5416, mit `E2E_PORT` ab einem anderen Port. Für die optionalen PostgreSQL- und S3-Integrationstests ausschließlich eine leere Testdatenbank und Testressourcen über `TEST_DATABASE_URL`, `TEST_BUCKET`, `TEST_S3_ENDPOINT` und AWS-Zugangsdaten konfigurieren. `npm run bundle` fasst den Server für das Docker-Abbild zu zwei Dateien ohne `node_modules` zusammen. Die Lizenzen der enthaltenen Pakete und Schriften schreibt der Build nach `apps/desktop/dist/licenses.txt` (Einstellungen → System → Lizenzen), für den Server nach `dist/server/licenses.txt`. [Lasttest](docs/betrieb.md#lasttest) und [vollständige Installation auf dem eigenen Rechner](docs/betrieb.md#probe-auf-dem-eigenen-rechner) stehen im Betriebsleitfaden.
 
 [App-Spezifikation](docs/apps.md) · [Beispiel-App](examples/notes) · [JSON-Schema](docs/spec/app-manifest.v1.schema.json) · [Ursprünglicher Umsetzungsplan](docs/plan.md) · [Hintergrundbild](docs/wallpaper.md)

@@ -1,16 +1,37 @@
+html {
+  --paper: #fff8c8;
+  --bar: #ffed99;
+  --ink: #493a14;
+  height: 100%;
+}
+html[data-theme='dark'] {
+  --paper: #2e2a1c;
+  --bar: #453d20;
+  --ink: #f6e9b8;
+}
 body {
   margin: 0;
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  background: #fff8c8;
+  background: var(--paper);
   font: 14px system-ui;
-  color: #493a14;
+  color: var(--ink);
+}
+/* The window has the title, this one is for screen readers */
+h1 {
+  position: absolute;
+  clip-path: inset(50%);
+}
+main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
 }
 nav,
 footer {
   padding: 8px 14px;
-  background: #ffed99;
+  background: var(--bar);
 }
 button {
   border: none;
@@ -20,10 +41,11 @@ button {
   cursor: pointer;
 }
 button:hover {
-  background: #fff7;
+  background: #fff4;
 }
 textarea {
   flex: 1;
+  min-height: 0;
   outline: none;
   border: none;
   padding: 22px;
@@ -31,4 +53,22 @@ textarea {
   background: none;
   font: 17px/1.55 system-ui;
   color: inherit;
+}
+dialog {
+  border: 1px solid #0003;
+  border-radius: 10px;
+  padding: 18px;
+  background: var(--bar);
+  color: var(--ink);
+}
+dialog p {
+  margin: 0 12px 14px;
+}
+dialog::backdrop {
+  background: #0004;
+}
+@media (pointer: coarse) {
+  button {
+    min-height: 42px;
+  }
 }

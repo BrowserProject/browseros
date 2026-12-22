@@ -1,18 +1,54 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Store as Bag, Library, Upload, ShieldCheck, Search, ArrowLeft } from 'lucide-react'
+import { useBack } from '../desktop/back.ts'
 import { useOS, AppIcon, chooseFile, label, download, type Props } from '../desktop/model.tsx'
 import { api, root } from '../../packages/sync/index.ts'
 import type { Release } from '../../packages/contracts/index.ts'
+import { plain } from './files.ts'
+import { useStrip } from './strip.ts'
+const states: Record<Release['status'], string> = {
+  pending: 'Wird geprüft',
+  approved: 'Freigegeben',
+  rejected: 'Abgelehnt',
+  blocked: 'Gesperrt',
+}
+const permissions: Record<string, string> = {
+  'storage.private': 'Eigene Daten speichern',
+  'files.open': 'Ausgewählte Dateien öffnen',
+  'files.save': 'Dateien speichern',
+  'notifications.show': 'Benachrichtigungen anzeigen',
+  'clipboard.writeText': 'Text in die Zwischenablage kopieren',
+  'services.request': 'Freigegebene Dienste lesen',
+}
+const rights = (list: string[]) => list.map((k) => permissions[k] || k).join(' · ')
 export function Store({ p }: Props) {
   const os = useOS(),
     { state: s } = os
   const [page, tab] = useState('Entdecken'),
     [q, search] = useState(''),
-    [detail, select] = useState(''),
-    [description, describe] = useState('')
+    [description, describe] = useState(''),
+    [busy, work] = useState(false)
+  // The open app belongs to the window, so that links from other places reach it every time
+  const detail = p.folder || ''
+  const area = useRef<HTMLDivElement>(null),
+    side = useStrip<HTMLElement>(page)
+  const select = (folder: string) => os.patch(p.pid, { folder: folder || undefined })
+  useBack(p.pid, detail ? 1 : 0, () => select(''))
   useEffect(() => {
-    if (p.folder) select(p.folder)
-  }, [p.folder])
+    area.current!.scrollTop = 0
+  }, [detail, page])
+  /** One change at a time: a second tap must not install or send twice. */
+  async function run(task: () => Promise<unknown>) {
+    if (busy) return
+    work(true)
+    try {
+      await task()
+    } catch (e) {
+      os.notify(plain(e))
+    } finally {
+      work(false)
+    }
+  }
   const nav = [
     { title: 'Entdecken', I: Bag },
     { title: 'Bibliothek', I: Library },
@@ -28,9 +64,11 @@ export function Store({ p }: Props) {
       ok: 'Senden',
     })
     if (!reason) return
+    if (reason.trim().length < 2)
+      return os.notify('Bitte eine Begründung mit mindestens zwei Zeichen angeben.')
     await api('review', { hash: r.hash, status, reason })
     await os.refresh()
-    os.notify('Gesendet')
+    os.notify('Gesendet', true)
   }
   function card(id: string) {
     const versions = releases.filter((r) => r.manifest.id === id),
@@ -44,14 +82,14 @@ export function Store({ p }: Props) {
         (id === 'browser'
           ? 'Webseiten mit WebKit in einem eigenen Browserfenster öffnen.'
           : 'Freigegebene Dienste in deinem Tailscale-Netzwerk öffnen.')
-    async function install(version = r) {
+    async function install(version: Release | undefined = r) {
       if (
         !(await os.ask({
           title: name + ' installieren?',
           message:
             (version?.publisher || 'BrowserOS') +
             ' · ' +
-            (version?.manifest.permissions.join(', ') || 'Betreiberintegration') +
+            (rights(version?.manifest.permissions || []) || 'Betreiberintegration') +
             '\n' +
             description,
           ok: 'Installieren',
@@ -71,7 +109,7 @@ export function Store({ p }: Props) {
         return
       for (const p of running) await os.close(p.pid, true)
       await os.act({ type: 'install', id, hash: version?.hash || 'system' })
-      os.notify(name + ' installiert')
+      os.notify(name + ' installiert', true)
     }
     async function uninstall() {
       const action = await os.ask({
@@ -98,7 +136,12 @@ export function Store({ p }: Props) {
               </small>
             </div>
           </button>
-          <button className="primary" onClick={() => (isInstalled === hash ? os.launch(id) : install())}>
+          <button
+            className="primary"
+            // Not `disabled`: that would take the keyboard away from it
+            aria-disabled={busy && isInstalled !== hash}
+            onClick={() => (isInstalled === hash ? os.launch(id) : busy || run(() => install()))}
+          >
             {isInstalled === hash ? 'Öffnen' : isInstalled ? 'Aktualisieren' : 'Installieren'}
           </button>
         </div>
@@ -106,7 +149,7 @@ export function Store({ p }: Props) {
         {detail && (
           <>
             <h3>Berechtigungen</h3>
-            <p>{manifest?.permissions.join(' · ') || 'Vom Betreiber bereitgestellter Dienst'}</p>
+            <p>{rights(manifest?.permissions || []) || 'Vom Betreiber bereitgestellter Dienst'}</p>
             {id === 'browser' && !s.config.engine && (
               <p>Die WebKit-Engine ist auf diesem Server noch nicht eingerichtet.</p>
             )}
@@ -121,7 +164,7 @@ export function Store({ p }: Props) {
                 </a>{' '}
                 ·{' '}
                 <a
-                  href="https://github.com/BrowserProject/browser-lite/tree/1f3dd65fb06c4d928b5a1077959c29a02a4bc2e1"
+                  href="https://github.com/BrowserProject/browser-lite/tree/172edb012af90c357481b64ff97a2f57cebf90e6"
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -130,42 +173,57 @@ export function Store({ p }: Props) {
               </p>
             )}
             {versions.map((r) => (
-              <div key={r.hash} className="line">
-                Version {r.manifest.version} · {r.hash.slice(0, 14)}{' '}
+              <div key={r.hash} className="row version">
+                Version {r.manifest.version} · {r.hash.slice(0, 14)}
                 <button onClick={() => download(root + 'package/' + r.hash, id + '.bosapp')}>Paket</button>
                 {isInstalled && isInstalled !== r.hash && (
-                  <button onClick={() => install(r)}>Version auswählen</button>
+                  <button disabled={busy} onClick={() => run(() => install(r))}>
+                    Version auswählen
+                  </button>
                 )}
               </div>
             ))}
-            {r && !s.guest && <button onClick={() => change(r, 'report')}>Problem melden</button>}
+            {r && !s.guest && (
+              <button disabled={busy} onClick={() => run(() => change(r, 'report'))}>
+                Problem melden
+              </button>
+            )}
           </>
         )}
-        {isInstalled && <button onClick={uninstall}>Deinstallieren</button>}
+        {isInstalled && (
+          <button disabled={busy} onClick={() => run(uninstall)}>
+            Deinstallieren
+          </button>
+        )}
       </div>
     )
   }
+  const found = ids.filter(
+    (k) =>
+      (page === 'Entdecken' || s.installed[k]) && label(s, k).toLowerCase().includes(q.trim().toLowerCase()),
+  )
   return (
-    <div className="split settings store">
-      <aside>
+    <div className="split settings store" data-busy={description.trim() ? '' : undefined}>
+      <aside ref={side}>
         {nav.map(({ title, I }) => (
           <button
             key={title}
             className={page === title ? 'selected' : ''}
+            aria-current={page === title ? 'page' : undefined}
             onClick={() => {
               tab(title)
               select('')
             }}
           >
             <I />
-            {title}
+            <span>{title}</span>
           </button>
         ))}
       </aside>
-      <div className="grow scroll pad">
+      <div className="grow scroll pad" ref={area}>
         <div className="row">
           {detail && (
-            <button onClick={() => select('')}>
+            <button title="Zurück" onClick={() => select('')}>
               <ArrowLeft />
             </button>
           )}
@@ -195,17 +253,16 @@ export function Store({ p }: Props) {
               </div>
             )}
             {page === 'Bibliothek' && !Object.keys(s.installed).length && <p>Noch keine Apps installiert.</p>}
-            {ids
-              .filter(
-                (k) =>
-                  (page === 'Entdecken' || s.installed[k]) &&
-                  label(s, k).toLowerCase().includes(q.toLowerCase()),
-              )
-              .map(card)}
+            {found.map(card)}
+            {!found.length && q.trim() && <p>Keine Apps gefunden.</p>}
             {Object.keys(s.installed)
               .filter((k) => !ids.includes(k))
               .map((k) => (
-                <button key={k} onClick={() => os.act({ type: 'remove', id: k, clear: false })}>
+                <button
+                  key={k}
+                  disabled={busy}
+                  onClick={() => run(() => os.act({ type: 'remove', id: k, clear: false }))}
+                >
                   {k} · Gesperrte App entfernen
                 </button>
               ))}
@@ -224,6 +281,7 @@ export function Store({ p }: Props) {
                     PNG-Symbol ein.
                   </p>
                   <textarea
+                    aria-label="Beschreibung"
                     placeholder="Beschreibung, Änderungen und Link zum Quellcode"
                     maxLength={1600}
                     value={description}
@@ -231,15 +289,17 @@ export function Store({ p }: Props) {
                   />
                   <button
                     className="primary"
-                    disabled={description.trim().length < 5}
+                    disabled={busy || description.trim().length < 5}
                     onClick={async () => {
                       const [file] = await chooseFile('.bosapp')
-                      if (file) {
+                      if (!file) return
+                      if (!/\.bosapp$/i.test(file.name)) return os.notify('Das ist kein .bosapp-Paket.')
+                      await run(async () => {
                         await api('submit', file, { 'X-Description': encodeURIComponent(description) })
                         describe('')
                         await os.refresh()
-                        os.notify('Zur Prüfung eingereicht')
-                      }
+                        os.notify('Zur Prüfung eingereicht', true)
+                      })
                     }}
                   >
                     Paket einreichen
@@ -251,31 +311,37 @@ export function Store({ p }: Props) {
               .map((r) => (
                 <div className="card" key={r.hash}>
                   <strong>
-                    {r.manifest.name} · {r.manifest.version} · {r.status}
+                    {r.manifest.name} · {r.manifest.version} · {states[r.status]}
                   </strong>
                   <p>
                     {r.publisher} · {r.description}
                   </p>
                   <small>
-                    {r.manifest.id} · {r.manifest.permissions.join(', ')}
+                    {r.manifest.id} · {rights(r.manifest.permissions)}
                   </small>
                   <p>{r.reason}</p>
                   {r.reports.map((t, i) => (
                     <p key={i}>{t}</p>
                   ))}
                   <button onClick={() => download(root + 'package/' + r.hash, r.manifest.id + '.bosapp')}>
-                    Paket prüfen
+                    Paket herunterladen
                   </button>
                   {page === 'Prüfung' && r.author !== s.id && (
                     <>
                       {r.status === 'pending' && (
                         <>
-                          <button onClick={() => change(r, 'approved')}>Freigeben</button>
-                          <button onClick={() => change(r, 'rejected')}>Ablehnen</button>
+                          <button disabled={busy} onClick={() => run(() => change(r, 'approved'))}>
+                            Freigeben
+                          </button>
+                          <button disabled={busy} onClick={() => run(() => change(r, 'rejected'))}>
+                            Ablehnen
+                          </button>
                         </>
                       )}
                       {r.status === 'approved' && (
-                        <button onClick={() => change(r, 'blocked')}>Sperren</button>
+                        <button disabled={busy} onClick={() => run(() => change(r, 'blocked'))}>
+                          Sperren
+                        </button>
                       )}
                     </>
                   )}

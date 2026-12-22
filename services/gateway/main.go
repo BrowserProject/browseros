@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"tailscale.com/tsnet"
 	"time"
 )
@@ -20,27 +23,72 @@ type service struct {
 	URL  string
 }
 
-func main() {
+type dialer func(ctx context.Context, network, address string) (net.Conn, error)
+
+func parse(secret, services string) (map[string]*url.URL, error) {
 	var entries []service
-	secret := os.Getenv("GATEWAY_SECRET")
-	if len(secret) < 32 || json.Unmarshal([]byte(os.Getenv("SERVICES")), &entries) != nil {
-		log.Fatal("invalid gateway configuration")
+	if len(secret) < 32 || json.Unmarshal([]byte(services), &entries) != nil {
+		return nil, errors.New("invalid gateway configuration")
 	}
 	targets := map[string]*url.URL{}
 	for _, s := range entries {
 		u, e := url.Parse(s.URL)
 		if e != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-			log.Fatal("invalid service")
+			return nil, errors.New("invalid service")
 		}
 		targets[s.Name] = u
 	}
+	return targets, nil
+}
+
+func healthy(address string) bool {
+	client := http.Client{Timeout: 3 * time.Second}
+	res, e := client.Get("http://" + address + "/health")
+	if e != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == 200
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-health" {
+		if !healthy("127.0.0.1:8787") {
+			os.Exit(1)
+		}
+		return
+	}
+	secret := os.Getenv("GATEWAY_SECRET")
+	targets, err := parse(secret, os.Getenv("SERVICES"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	node := &tsnet.Server{Dir: "/state", Hostname: "browseros", AuthKey: os.Getenv("TS_AUTHKEY")}
-	defer node.Close()
 	if err := node.Start(); err != nil {
 		log.Fatal(err)
 	}
-	client := &http.Client{Transport: &http.Transport{DialContext: node.Dial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 10 * time.Second}
-	h := func(w http.ResponseWriter, r *http.Request) {
+	server := http.Server{Addr: ":8787", Handler: handler(secret, targets, node.Dial), ReadHeaderTimeout: 5 * time.Second}
+	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	go func() {
+		<-stop.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		server.Shutdown(ctx)
+	}()
+	err = server.ListenAndServe()
+	node.Close()
+	if !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+func handler(secret string, targets map[string]*url.URL, dial dialer) http.HandlerFunc {
+	client := &http.Client{Transport: &http.Transport{DialContext: dial, MaxIdleConns: 20, IdleConnTimeout: time.Minute}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 10 * time.Second}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/health" {
+			return
+		}
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) != 1 {
 			w.WriteHeader(403)
 			return
@@ -78,7 +126,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		remote, e := node.Dial(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+		remote, e := dial(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
 		if e != nil {
 			w.WriteHeader(502)
 			return
@@ -95,6 +143,4 @@ func main() {
 		go func() { io.Copy(remote, buf); remote.Close() }()
 		io.Copy(conn, remote)
 	}
-	server := http.Server{Addr: ":8787", Handler: http.HandlerFunc(h), ReadHeaderTimeout: 5 * time.Second}
-	log.Fatal(server.ListenAndServe())
 }
