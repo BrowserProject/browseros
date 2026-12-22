@@ -104,13 +104,13 @@ Inhalte von Anfragen belegen zusammen höchstens 64 MB Arbeitsspeicher, weitere 
 
 ## Browser Lite
 
-Die Engine ist ein optionales, extern gebautes Artefakt. Das [Installationsskript](../tools/browser-lite.sh) verbindet eine feste Browser-Lite-Revision mit dem zugehörigen, per SHA-256 geprüften `engine-dist`-Archiv. Es benötigt Bash, curl, tar, unzip, npm und für den erstmaligen Abruf eine Anmeldung bei GitHub CLI mit Zugriff auf das Actions-Artefakt. Der Download ist umfangreich.
+Die Engine ist ein optionales, extern gebautes Artefakt. Das [Installationsskript](../tools/browser-lite.sh) verbindet eine feste Browser-Lite-Revision mit dem zugehörigen, per SHA-256 geprüften `engine-dist`-Archiv. Es benötigt Bash, curl, tar, unzip und npm. Der Download ist rund 140 MB groß.
 
 ```bash
 npm run browser-lite
 ```
 
-Bei einem lokalen Checkout kann `LITE_REPO=../browser-lite` gesetzt werden. Ein bereits heruntergeladenes Archiv in `.vendor/dist.zip` wird verwendet, sofern die Prüfsumme stimmt. GitHub-Artefakte laufen ab. Für dauerhafte Installationen das geprüfte Archiv und die zugehörigen Quellen sichern. Bei einem Versionswechsel Commit, Artefakt-ID, Digest und Engine-Verzeichnis gemeinsam anpassen. Der [Quellcode mit Bauanleitung](https://github.com/BrowserProject/browser-lite/tree/172edb012af90c357481b64ff97a2f57cebf90e6) und die ausgelieferten Hinweise unter `/engine/THIRD_PARTY_NOTICES.txt` gehören zur Integration.
+Bei einem lokalen Checkout kann `LITE_REPO=../browser-lite` gesetzt werden. Ein bereits heruntergeladenes Archiv in `.vendor/dist.zip` wird verwendet, sofern die Prüfsumme stimmt. `LITE_DIST` nennt stattdessen ein gesichertes Archiv. Bei einem Versionswechsel das `engine-dist`-Archiv der grünen CI als Release `engine-<Commit>` in browser-lite ablegen, denn Actions-Artefakte laufen nach 14 Tagen ab, und im Skript Commit, Digest und Engine-Verzeichnis gemeinsam anpassen. Der [Quellcode mit Bauanleitung](https://github.com/BrowserProject/browser-lite/tree/a44c7b477dd4a0074431d67a491b3858efe8f54c) und die ausgelieferten Hinweise unter `/engine/THIRD_PARTY_NOTICES.txt` gehören zur Integration.
 
 Lokal erkennt der Server die Engine beim Neustart. Im Compose-Betrieb `ENGINE=on` setzen und `docker compose up -d --force-recreate desktop` ausführen. Browser Lite im App Store installieren. Cookies, Websitedaten, Verlauf und offene Tabs bleiben im Browser des Geräts, getrennt nach Konto, und werden bei der Abmeldung gelöscht. Lesezeichen werden im BrowserOS-Konto gespeichert. Die WebKit-Dateien liegen auf derselben Origin wie das jeweilige Browserfenster. Für das öffentliche Relay werden kurzlebige Einmaltickets benötigt. Das externe Wisp-Relay beschränkt Zieladressen und Ports. Für private Verbindungen ist ein getrenntes Gateway zuständig.
 
