@@ -938,7 +938,12 @@ test.describe('Store-Apps', () => {
     await boot(page)
     const f = await notes(page),
       text = f.getByRole('textbox')
-    await expect(text).toBeFocused()
+    // Safari gives a field the focus only with the first key, until then the page has it
+    const ready = async () => {
+      if (browserName !== 'webkit') return expect(text).toBeFocused()
+      await expect.poll(() => text.evaluate(() => document.hasFocus())).toBe(true)
+    }
+    await ready()
     await page.keyboard.type('sofort')
     await expect(text).toHaveValue('sofort')
     await start(page, 'Rechner')
@@ -949,13 +954,15 @@ test.describe('Store-Apps', () => {
     await page.keyboard.press('Control+Space')
     await expect(page.getByPlaceholder('Apps und Dateien suchen')).toBeFocused()
     await page.keyboard.press('Escape')
+    // The process of the app learns about the focus a moment later
+    await ready()
     await page.keyboard.type('!')
     await expect(text).toHaveValue('sofort weiter!')
     // Closing the window in front with the keyboard gives it to the app behind
     await start(page, 'Rechner')
     await page.keyboard.press('Alt+F4')
     await expect(page.locator('.window')).toHaveCount(2)
-    await expect(text).toBeFocused()
+    await ready()
     await page.keyboard.type('?')
     await expect(text).toHaveValue('sofort weiter!?')
     await browser.close()

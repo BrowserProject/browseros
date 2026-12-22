@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-const secret = "0123456789abcdef0123456789abcdef"
+// Long enough for the gateway, no real secret
+var secret = strings.Repeat("x", 32)
 
 func setup(t *testing.T, target http.HandlerFunc) (gateway, private *httptest.Server) {
 	private = httptest.NewServer(target)
